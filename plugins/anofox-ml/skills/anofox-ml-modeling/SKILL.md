@@ -92,6 +92,12 @@ SELECT ml_coefficients(ml_fit_agg('OlsRegressor', units, [price, promo], '{}', 1
 | `ml_cluster_centers(model)`, `ml_explained_variance_ratio(model)` | centroids; PCA-like variance ratios |
 | `ml_model_fitted(model)` | the whole fitted state as JSON (arrays as `{"v","dim","data"}`) |
 | `ml_model_export(model)` / `ml_model_import(kind, bytes, n_features [, classes \| labels])` | plain anofox-ml registry bytes, to and from Rust (`anofox_ml_registry::load(kind, &bytes)` / `DynModel::to_bytes`) |
+| `ml_radius_neighbors(model, x [, radius])` | the training rows within a radius, as `ml_kneighbors` |
+| `ml_feature_names_out(model [, names])` | transformer output column names |
+| `ml_oob_prediction(model)` / `ml_oob_decision_function(model)` | out-of-bag results of forests / bagging fitted with `oob_score` |
+| `ml_leaf_indices(model, x)`, `ml_staged_predict_proba(model, x)` | leaf per tree; boosting probabilities per stage |
+| `ml_log_marginal_likelihood(model)`, `ml_predict_cov_agg`, `ml_sample_y_agg` | Gaussian process kernel fit; joint covariance / draws over rows (`ORDER BY`) |
+| `ml_bic` / `ml_aic(model, x)`, `ml_sample(model, n)` | GaussianMixture model selection; draws from GaussianMixture / KernelDensity |
 | `ml_kneighbors(model, x [, k])` | `STRUCT(indices, distances)` of a kNN model's nearest training rows, 0-based in fit input order (fit with `ORDER BY` to map back) |
 
 For model-agnostic importance use `ml_permutation_importance_agg` (evaluation skill). For p-values and standard errors use `OlsRegressor` / `RidgeRegressor` with `{"inference": true}` (coefficient table under `summary` in `ml_model_fitted`), or the anofox_statistics extension.

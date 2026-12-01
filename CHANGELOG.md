@@ -10,6 +10,7 @@
 
 ### Added
 - Clustering on a precomputed matrix for `Hdbscan`, `Optics`, `AgglomerativeClustering` (distances, `"metric": "Precomputed"`), `AffinityPropagation` and `SpectralClustering` (similarities, `"affinity": "Precomputed"`), as `Dbscan` already did (#97).
+- SQL functions for the anofox-ml 0.8 registry methods (#111): `ml_staged_predict_proba`, `ml_staged_decision_function`, `ml_leaf_indices`, `ml_oob_prediction`, `ml_oob_decision_function`, `ml_log_marginal_likelihood`, `ml_sample`, `ml_radius_neighbors`, `ml_feature_names_out`, and the aggregates `ml_bic`, `ml_aic`, `ml_perplexity`, `ml_predict_cov_agg`, `ml_sample_y_agg`. `ml_predict_interval` gives the Wald interval of the mean for the GLMs fitted with `inference`.
 - `LgbmRegressor` takes `boost_from_average` (default `true`); `false` starts boosting from a raw score of 0, as LightGBM (#108).
 - `ml_feature_importances` for `PerpetualRegressor` and `PerpetualClassifier`: total split gain, summing to 1 (#107).
 

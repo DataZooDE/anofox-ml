@@ -292,6 +292,28 @@ char *anofox_ml_kinds(char **out);
 char *anofox_ml_kind_capabilities(const char *kind, char **out);   // methods separated by '\n'                                   // kinds separated by '\n'
 char *anofox_ml_default_params(const char *kind, char **out);        // JSON
 char *anofox_ml_estimators_json(char **out);                         // [{kind, default_params}]
+// A model-level output (oob_prediction, oob_decision_function,
+// log_marginal_likelihood, or sample: n draws from seed); `out` receives
+// the row-major values and `out_cols` their width.
+char *anofox_ml_model_output(const uint8_t *model, size_t model_len, const char *method, size_t n, uint64_t seed,
+                             AnofoxMlDoubles *out, size_t *out_cols);
+
+// An output over all n_rows rows of x at once (bic, aic, perplexity: 1 x 1;
+// predict_cov: n x n; sample_y: n x n_samples); options JSON may be NULL.
+char *anofox_ml_rows_output(const uint8_t *model, size_t model_len, const char *method, const double *x,
+                            size_t n_rows, size_t n_cols, const char *options, AnofoxMlDoubles *out,
+                            size_t *out_cols);
+
+// Training rows within `radius` (NaN: the fitted radius) of each row of x:
+// `counts` gets n_rows counts; `dist` / `idx` all rows' neighbours in turn.
+char *anofox_ml_radius_neighbors(const uint8_t *model, size_t model_len, const double *x, size_t n_rows,
+                                 size_t n_cols, double radius, AnofoxMlDoubles *counts, AnofoxMlDoubles *dist,
+                                 AnofoxMlDoubles *idx);
+
+// Output feature names; `names` (n_names strings) may be NULL for x0, x1, ...
+char *anofox_ml_feature_names_out(const uint8_t *model, size_t model_len, const char *const *names, size_t n_names,
+                                  AnofoxMlStrings *out);
+
 // The registry bytes of a model BLOB (DynModel::to_bytes: loadable in Rust
 // with anofox_ml_registry::load(kind, bytes)). Free `out`.
 char *anofox_ml_model_export(const uint8_t *model, size_t model_len, AnofoxMlBytes *out);

@@ -1,5 +1,5 @@
 # name: test/sql/ml_cluster_precomputed.test
-# description: clustering on a precomputed distance matrix (Dbscan, "metric": "Precomputed")
+# description: clustering on a precomputed distance or similarity matrix (#97)
 # group: [anofox_ml]
 
 require anofox_ml
@@ -19,3 +19,50 @@ SELECT ml_cluster_agg('Dbscan', dist, '{"eps": 3, "min_samples": 2, "metric": "P
 statement error
 SELECT ml_cluster_agg('Dbscan', [1.0, 2.0], '{"metric": "Precomputed"}') FROM range(3);
 ----
+
+# The other clusterers (anofox-ml 0.8): distances with "metric": "Precomputed"
+# (Hdbscan, Optics, AgglomerativeClustering), similarities with
+# "affinity": "Precomputed" (AffinityPropagation: e.g. -distance;
+# SpectralClustering: a non-negative affinity such as exp(-distance)).
+statement ok
+CREATE TABLE p AS SELECT i, (i // 5) * 10.0 + i % 5 AS v FROM range(15) r(i);
+
+statement ok
+CREATE TABLE d AS
+SELECT a.i, a.i // 5 AS truth,
+       list(abs(a.v - b.v) ORDER BY b.i) AS dist,
+       list(-abs(a.v - b.v) ORDER BY b.i) AS sim,
+       list(exp(-abs(a.v - b.v)) ORDER BY b.i) AS aff
+FROM p a, p b GROUP BY a.i, a.i // 5;
+
+# labels are numbered differently per kind: compare with the true groups
+query II
+SELECT kind, ml_adjusted_rand(t::DOUBLE, l::DOUBLE) FROM (
+    SELECT kind, unnest(truth) AS t, unnest(labels) AS l FROM (
+        SELECT 'AffinityPropagation' AS kind, list(truth ORDER BY i) AS truth,
+               ml_cluster_agg('AffinityPropagation', sim, '{"affinity": "Precomputed"}' ORDER BY i) AS labels FROM d
+        UNION ALL
+        SELECT 'AgglomerativeClustering', list(truth ORDER BY i),
+               ml_cluster_agg('AgglomerativeClustering', dist, '{"n_clusters": 3, "linkage": "Average", "metric": "Precomputed"}' ORDER BY i) FROM d
+        UNION ALL
+        SELECT 'Hdbscan', list(truth ORDER BY i),
+               ml_cluster_agg('Hdbscan', dist, '{"min_cluster_size": 3, "min_samples": 2, "metric": "Precomputed"}' ORDER BY i) FROM d
+        UNION ALL
+        SELECT 'Optics', list(truth ORDER BY i),
+               ml_cluster_agg('Optics', dist, '{"min_samples": 3, "eps": 3, "metric": "Precomputed"}' ORDER BY i) FROM d
+        UNION ALL
+        SELECT 'SpectralClustering', list(truth ORDER BY i),
+               ml_cluster_agg('SpectralClustering', aff, '{"n_clusters": 3, "affinity": "Precomputed"}' ORDER BY i) FROM d))
+GROUP BY kind ORDER BY kind;
+----
+AffinityPropagation	1.0
+AgglomerativeClustering	1.0
+Hdbscan	1.0
+Optics	1.0
+SpectralClustering	1.0
+
+# Ward linkage needs Euclidean distances, as in scikit-learn
+statement error
+SELECT ml_cluster_agg('AgglomerativeClustering', dist, '{"n_clusters": 3, "metric": "Precomputed"}' ORDER BY i) FROM d;
+----
+Ward linkage needs Euclidean distances

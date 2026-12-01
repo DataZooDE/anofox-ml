@@ -9,6 +9,7 @@
 - `ml_learning_curve_agg`'s training sizes truncate fractional row counts, as scikit-learn (sipemu/anofox-ml#275).
 
 ### Added
+- Clustering on a precomputed matrix for `Hdbscan`, `Optics`, `AgglomerativeClustering` (distances, `"metric": "Precomputed"`), `AffinityPropagation` and `SpectralClustering` (similarities, `"affinity": "Precomputed"`), as `Dbscan` already did (#97).
 - `LgbmRegressor` takes `boost_from_average` (default `true`); `false` starts boosting from a raw score of 0, as LightGBM (#108).
 - `ml_feature_importances` for `PerpetualRegressor` and `PerpetualClassifier`: total split gain, summing to 1 (#107).
 

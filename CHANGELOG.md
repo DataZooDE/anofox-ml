@@ -5,6 +5,7 @@
 ### Changed
 - anofox-ml 0.8: 217 estimator kinds (from 196). New: `LassoLars`, `RidgeClassifierCV`, `NearestNeighbors`, `RadiusNeighborsTransformer`, `SgdOneClassSvm`, `GraphicalLasso` / `GraphicalLassoCV`, `Mds`, dictionary learning and sparse coding (`DictionaryLearning`, `MiniBatchDictionaryLearning`, `SparseCoder`, `MiniBatchSparsePca`), kernel approximations (`AdditiveChi2Sampler`, `SkewedChi2Sampler`, `PolynomialCountSketch`), `PatchExtractor`, `ClassifierChain`, `MultiOutputClassifier`, `OutputCodeClassifier`, and the biclusterings `SpectralCoclustering` / `SpectralBiclustering` (fit only; labels in `ml_model_fitted`, sipemu/anofox-ml#299). Models stored with 0.2, 0.4, 0.5 and 0.6 load and predict identically (new 0.6 fixture).
 - **Breaking:** `PerpetualRegressor` with `PoissonLoss`, `GammaLoss` or `TweedieLoss` predicts the mean instead of perpetual's raw score (the log of the mean), as scikit-learn and LightGBM. Drop any `exp(ml_predict(...))` workaround (#107).
+- The DuckDB 2.0 `wasm_threads` build is dropped: extension-ci-tools now links it with shared memory, which Rust's prebuilt standard library can't join, and no `wasm_threads` extension loads in DuckDB-Wasm anyway. `wasm_eh` and `wasm_mvp` are unchanged.
 - `ml_learning_curve_agg`'s training sizes truncate fractional row counts, as scikit-learn (sipemu/anofox-ml#275).
 
 ### Added

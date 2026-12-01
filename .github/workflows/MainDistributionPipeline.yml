@@ -32,6 +32,12 @@ jobs:
     with:
       duckdb_version: v2.0.0
       ci_tools_version: v2.0-cyanoptera
+      # wasm_threads: extension-ci-tools' 2.0 line now links it with shared
+      # memory (-DUSE_WASM_THREADS=ON), which needs every object compiled with
+      # atomics, and Rust's prebuilt std is not (it would take a nightly
+      # build-std). No wasm_threads extension loads in DuckDB-Wasm anyway
+      # (extension-ci-tools#453); wasm_eh and wasm_mvp are built and tested.
+      exclude_archs: "wasm_threads"
       extension_name: anofox_ml
       enable_rust: true
       reduced_ci_mode: disabled

@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+- anofox-ml 0.8: 217 estimator kinds (from 196). New: `LassoLars`, `RidgeClassifierCV`, `NearestNeighbors`, `RadiusNeighborsTransformer`, `SgdOneClassSvm`, `GraphicalLasso` / `GraphicalLassoCV`, `Mds`, dictionary learning and sparse coding (`DictionaryLearning`, `MiniBatchDictionaryLearning`, `SparseCoder`, `MiniBatchSparsePca`), kernel approximations (`AdditiveChi2Sampler`, `SkewedChi2Sampler`, `PolynomialCountSketch`), `PatchExtractor`, `ClassifierChain`, `MultiOutputClassifier`, `OutputCodeClassifier`, and the biclusterings `SpectralCoclustering` / `SpectralBiclustering` (fit only; labels in `ml_model_fitted`, sipemu/anofox-ml#299). Models stored with 0.2, 0.4, 0.5 and 0.6 load and predict identically (new 0.6 fixture).
+- **Breaking:** `PerpetualRegressor` with `PoissonLoss`, `GammaLoss` or `TweedieLoss` predicts the mean instead of perpetual's raw score (the log of the mean), as scikit-learn and LightGBM. Drop any `exp(ml_predict(...))` workaround (#107).
+- `ml_learning_curve_agg`'s training sizes truncate fractional row counts, as scikit-learn (sipemu/anofox-ml#275).
+
+### Added
+- `LgbmRegressor` takes `boost_from_average` (default `true`); `false` starts boosting from a raw score of 0, as LightGBM (#108).
+- `ml_feature_importances` for `PerpetualRegressor` and `PerpetualClassifier`: total split gain, summing to 1 (#107).
+
 ## [0.4.0] - 2026-11-19
 
 Built for **DuckDB v1.5.6** and **v2.0.0**, with [anofox-ml](https://github.com/sipemu/anofox-ml) **0.6** from crates.io. Install it with `INSTALL anofox_ml FROM community`, or from the zips below (unsigned; see [Installation](https://github.com/DataZooDE/anofox-ml#installation)). Try it in the browser: https://datazoode.github.io/anofox-ml/

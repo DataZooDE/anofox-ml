@@ -577,10 +577,12 @@ SELECT list_contains(capabilities, 'predict_proba'), list_contains(capabilities,
 ----
 true	true
 
+# Every kind has a method, except the biclusterings (fit only: their row and
+# column labels are in ml_model_fitted; sipemu/anofox-ml#299)
 query I
-SELECT bool_and(len(capabilities) > 0) FROM ml_estimators();
+SELECT list_sort(list(kind)) FROM ml_estimators() WHERE len(capabilities) = 0;
 ----
-true
+[SpectralBiclustering, SpectralCoclustering]
 
 statement error
 SELECT ml_predict_proba(ml_fit_agg('OlsRegressor', i::DOUBLE, [i::DOUBLE]), [1.0]) FROM range(5) t(i);

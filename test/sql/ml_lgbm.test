@@ -1,0 +1,29 @@
+# name: test/sql/ml_lgbm.test
+# description: LgbmRegressor boost_from_average (anofox-ml 0.8, #108)
+# group: [anofox_ml]
+
+require anofox_ml
+
+statement ok
+SET anofox_telemetry_enabled = false;
+
+statement ok
+CREATE TABLE t AS SELECT [a] AS x, 100 + a AS y
+FROM (SELECT (hash(i) % 1000) / 100.0 AS a FROM range(500) r(i));
+
+# One tree at learning rate 0.1: from the average (default) the prediction is
+# near the mean of y; from a raw score of 0 it is a tenth of the way there.
+query II
+SELECT abs(avg(ml_predict(avg_start, x)) - avg(y)) < 1, avg(ml_predict(zero_start, x)) BETWEEN 5 AND 15
+FROM t, (SELECT ml_fit_agg('LgbmRegressor', y, x, '{"n_estimators": 1, "learning_rate": 0.1}') AS avg_start,
+                ml_fit_agg('LgbmRegressor', y, x, '{"n_estimators": 1, "learning_rate": 0.1, "boost_from_average": false}') AS zero_start
+         FROM t);
+----
+true	true
+
+# the M5 winners' setting: Tweedie with variance power 1.1, from 0
+query I
+SELECT ml_predict(m, [1.0]) > 0
+FROM (SELECT ml_fit_agg('LgbmRegressor', y, x, '{"objective": {"Tweedie": {"variance_power": 1.1}}, "boost_from_average": false, "n_estimators": 20}') AS m FROM t);
+----
+true

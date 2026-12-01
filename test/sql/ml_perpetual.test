@@ -31,3 +31,22 @@ SELECT pi.lower < 10 AND pi.upper > 10 FROM (SELECT ml_predict_interval(ml_fit_a
     '{"estimator": "PerpetualRegressor", "alpha": 0.1}'), [3.0, 4.0], 0.1) AS pi FROM pb);
 ----
 true
+
+# Log-link objectives predict the mean, not perpetual's raw log-score (anofox-ml 0.8, #107)
+statement ok
+CREATE TABLE counts AS
+SELECT [x1, x2] AS x, floor(-ln((hash(i, 'u') % 100000 + 1) / 100001.0) * (x1 * 3 + x2) * 2) AS y
+FROM (SELECT i, (hash(i, 'a') % 1000) / 1000.0 AS x1, (hash(i, 'b') % 1000) / 1000.0 AS x2 FROM range(5000) t(i));
+
+query I
+SELECT abs(avg(ml_predict(m, x)) / avg(y) - 1) < 0.05
+FROM counts, (SELECT ml_fit_agg('PerpetualRegressor', y, x, '{"budget": 0.5, "objective": "PoissonLoss", "seed": 7}') AS m FROM counts);
+----
+true
+
+# feature importances (total split gain, summing to 1)
+query II
+SELECT len(fi), abs(list_sum(fi) - 1) < 1e-9
+FROM (SELECT ml_feature_importances(ml_fit_agg('PerpetualRegressor', 2 * a + b, [a, b], '{"budget": 0.5}')) AS fi FROM pb);
+----
+2	true

@@ -9,4 +9,6 @@ Models saved by older versions of the extension. `test/sql/ml_blob_compat.test` 
 
 `v0.5` was written by `scripts/blob_fixture.sql` (anofox-ml 0.5.0, extension at f0fc3d8). It adds LightGBM, CatBoost classification, voting, a Gaussian process, the `VARCHAR` encoders (`x` is a `VARCHAR[]`) and a text vectorizer (`x` is one document).
 
+`v0.6` was written the same way (anofox-ml 0.6, extension at cc0ee13 = v0.4.0), with the same cases as `v0.5`.
+
 When anofox-ml is bumped, write a fixture for the version being replaced with `build/release/duckdb < scripts/blob_fixture.sql` (run in this directory) before bumping, and rename its output; don't regenerate the existing ones.

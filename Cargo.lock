@@ -4,13 +4,14 @@ version = 4
 
 [[package]]
 name = "anofox-ml-cluster"
-version = "0.6.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5137b307925537f5a5af46680e9504811469f647d992f4c14ec691fe2c234c38"
+checksum = "a3cb439f323ea9506b41543cbf6f0fec1f5effb7144e46d23bed11e65af136d0"
 dependencies = [
  "anofox-ml-core",
  "anofox-ml-manifold",
  "anofox-ml-neighbors",
+ "anofox-ml-preprocessing",
  "faer",
  "ndarray",
  "num-traits",
@@ -21,9 +22,9 @@ dependencies = [
 
 [[package]]
 name = "anofox-ml-conformal"
-version = "0.6.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bc48003fd5156b261c849502c7d2ce393fb8412ea2cb22dc746a85ff172bf63c"
+checksum = "d86805b117492ff6e8304f4fe60ab3a45d876d0121d529318aae6c2bfb72101a"
 dependencies = [
  "anofox-ml-core",
  "ndarray",
@@ -33,9 +34,9 @@ dependencies = [
 
 [[package]]
 name = "anofox-ml-core"
-version = "0.6.1"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "675988ffd198858f4327344da8211eeaa8fdf6da961c808e98a0a3cc7620e186"
+checksum = "743057830e855fe4f2d3559a5840d2980202f2c5ebfb183f346a62c01452c79f"
 dependencies = [
  "bincode",
  "ndarray",
@@ -51,9 +52,9 @@ dependencies = [
 
 [[package]]
 name = "anofox-ml-discriminant"
-version = "0.6.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1d3202b30db72beb27a072259dbcd1d74b7930cc3c1e935b8e070d839c9f2887"
+checksum = "a0b4203b9788868eaea5d824d9632e1aac92867fbdc7a1cbbd046262396e3ed8"
 dependencies = [
  "anofox-ml-core",
  "faer",
@@ -64,9 +65,9 @@ dependencies = [
 
 [[package]]
 name = "anofox-ml-ensemble"
-version = "0.6.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "abcd9f50939c1bbbacb5fbc5846a0b2220ca42d65c01b803d9197759289e5429"
+checksum = "6ec56b0705d281ef0cd50cdbe03b7731f6b1e59c4ed1a32a0ecbc08f9e1ce089"
 dependencies = [
  "anofox-ml-core",
  "anofox-ml-trees",
@@ -82,9 +83,9 @@ dependencies = [
 
 [[package]]
 name = "anofox-ml-gaussian-process"
-version = "0.6.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0ba366a79f26cd7eb5c7faec4c4986ea02959609b5dfd989fb7b2a271658f439"
+checksum = "1a186f2a50aa4c4f9582fde8bf5cc2984e3cafe168475e4a4397cf7502aa3ed0"
 dependencies = [
  "anofox-ml-core",
  "faer",
@@ -96,9 +97,9 @@ dependencies = [
 
 [[package]]
 name = "anofox-ml-linear"
-version = "0.6.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2d6895e1789a34ca6d9acd94a0d42de41f9e6b66b2e2c24d80321453fbcf9115"
+checksum = "fd0df3f90cd0588137e3d290b0b44c359bd9e1df6c1ed362247681b7520b7649"
 dependencies = [
  "anofox-ml-core",
  "anofox-regression",
@@ -111,12 +112,13 @@ dependencies = [
 
 [[package]]
 name = "anofox-ml-manifold"
-version = "0.6.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5822a830b30392e185e7d6620af21b77751fb2e44b2b9a9254ddabae8086caaf"
+checksum = "e0733a25d7a1d59232ed192cb7f3ea91ce5f2333996522470d1f1f9f04f6caaf"
 dependencies = [
  "anofox-ml-core",
  "anofox-ml-neighbors",
+ "anofox-ml-regression",
  "faer",
  "ndarray",
  "rand 0.8.8",
@@ -126,9 +128,9 @@ dependencies = [
 
 [[package]]
 name = "anofox-ml-metrics"
-version = "0.6.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7701708736b6a5238f7de1dd2fbf21e7c1d98cc565abaed58d2392bbe9b75944"
+checksum = "23c0037bfeef8ed1d919f5b7351a9145967fa8a5875af82ab4bb2d87c4b0c022"
 dependencies = [
  "anofox-ml-core",
  "ndarray",
@@ -137,9 +139,9 @@ dependencies = [
 
 [[package]]
 name = "anofox-ml-naive-bayes"
-version = "0.6.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5fdecb2f79dfd02ba9b6b1f3695023fb2c1a6d68202fd054b6aa742ef798b547"
+checksum = "aec741da9a70f2aef5e64970f6900617169f01a3902a158661fe2fe90836d2a6"
 dependencies = [
  "anofox-ml-core",
  "ndarray",
@@ -149,9 +151,9 @@ dependencies = [
 
 [[package]]
 name = "anofox-ml-neighbors"
-version = "0.6.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "47ef6db65efe546a9b73d929b904e71ee7704b6da71b88df617bafa2a48827ad"
+checksum = "e9b0e3512b366012f54acd6e74e3351f7c5c1dd35067bd49944b41630647f019"
 dependencies = [
  "anofox-ml-core",
  "anofox-ml-discriminant",
@@ -165,9 +167,9 @@ dependencies = [
 
 [[package]]
 name = "anofox-ml-neural-networks"
-version = "0.6.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3f62efc9f396da639019ff9ec7d2a82e2eeb7ec38e726dccdbb3d6e65b27ee42"
+checksum = "5d591fe2d1fec1af9ac2f999d11d6d522e97b86d5c63c6cef6911404a1f89c53"
 dependencies = [
  "anofox-ml-core",
  "ndarray",
@@ -178,9 +180,9 @@ dependencies = [
 
 [[package]]
 name = "anofox-ml-preprocessing"
-version = "0.6.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d3baab6f001c104ee59e90beb0ae908f52b409f5f41d860fe5d35c2e7dea7ed3"
+checksum = "d002f282c11db1ae89fc97be9f2b3651e07968438069e19286ede3574c933f03"
 dependencies = [
  "anofox-ml-core",
  "anofox-ml-regression",
@@ -195,9 +197,9 @@ dependencies = [
 
 [[package]]
 name = "anofox-ml-registry"
-version = "0.6.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b8bdb8aeca9152bac75a75aeb712e39bf3e06b938effe7eb1045aff98bb3d0c7"
+checksum = "b514441b5fa22dc0a0d8cd0fa6e9046d8800d591ed78e20978b2b1b2c7289a8d"
 dependencies = [
  "anofox-ml-cluster",
  "anofox-ml-conformal",
@@ -222,9 +224,9 @@ dependencies = [
 
 [[package]]
 name = "anofox-ml-regression"
-version = "0.6.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "64ce99a944140ebc98df49468ad893c3bbacc46567041d8ea2b943a798098f40"
+checksum = "074a41c9fbf120f7b22b1e9d03d636d62d06ad256abc5c4778121d1a79bb4436"
 dependencies = [
  "anofox-ml-core",
  "anofox-ml-metrics",
@@ -234,13 +236,14 @@ dependencies = [
  "ndarray",
  "rand 0.8.8",
  "serde",
+ "statrs",
 ]
 
 [[package]]
 name = "anofox-ml-svm"
-version = "0.6.1"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dbb3f0c1ffc8f0216eac99fb4db5da646736048cdb9333e4ac5b5ea65ef6db03"
+checksum = "de38843439833f4a6bf9b5d8a81c45d4fdf45dbfd54f274b83dcd3c0fa01ba3a"
 dependencies = [
  "anofox-ml-core",
  "ndarray",
@@ -252,9 +255,9 @@ dependencies = [
 
 [[package]]
 name = "anofox-ml-text"
-version = "0.6.1"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ec0435721c5b67e78ee6a3116cfe82ac760d72c40f844b53d1a26eed1003c119"
+checksum = "0ecc7aad6b400b0d39c271ad9219221c5404f8bb51ab0f437810c75bfa4a504f"
 dependencies = [
  "anofox-ml-core",
  "ndarray",
@@ -263,9 +266,9 @@ dependencies = [
 
 [[package]]
 name = "anofox-ml-trees"
-version = "0.6.0"
+version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b3537782bd82d7e48d9990a44ea683e8539bf368b5b8b0e625ece75fb8c6c1c4"
+checksum = "2c74e384e215fb37f459325b1b735500d2971888686109f299f443d91f47af8a"
 dependencies = [
  "anofox-ml-core",
  "ndarray",
@@ -275,9 +278,9 @@ dependencies = [
 
 [[package]]
 name = "anofox-regression"
-version = "0.11.1"
+version = "0.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6fef7fff206b7deb199fb587949740ae7e554a08c6931db2db4aad765d4b68e9"
+checksum = "ddaf687408470bc45457b550ae0166b354925efd80c1911c071778ae7b9b9636"
 dependencies = [
  "basin",
  "faer",

@@ -18,7 +18,7 @@ user-invocable: false
 
 # anofox_ml — fitting, predicting, models as data
 
-**Extension:** `anofox_ml` v0.4.0 (anofox-ml 0.8) | **DuckDB:** v1.5.6 / v2.0.0 | `INSTALL anofox_ml FROM community; LOAD anofox_ml;`
+**Extension:** `anofox_ml` v0.4.0 (anofox-ml 0.8) | **DuckDB:** v1.5.6 / v2.0.1 | `INSTALL anofox_ml FROM community; LOAD anofox_ml;`
 
 The model is a value. `ml_fit_agg` is an aggregate that fits one model per group and returns a `BLOB`; every later query predicts by passing that BLOB and a feature list to a scalar function. Features are always one `DOUBLE[]` list, `[x1, x2, …]`, in the same order at fit and predict time.
 

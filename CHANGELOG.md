@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [0.5.0] - 2026-12-02
+
+Built for **DuckDB v1.5.6** and **v2.0.1** (DuckDB-Wasm: v1.5.6 and v2.0.0), with [anofox-ml](https://github.com/sipemu/anofox-ml) **0.8** from crates.io. Install it with `INSTALL anofox_ml FROM community`, or from the zips below (unsigned; see [Installation](https://github.com/DataZooDE/anofox-ml#installation)). Try it in the browser: https://datazoode.github.io/anofox-ml/
 
 ### Changed
 - DuckDB 2.0 builds are for v2.0.1, the release community-extensions builds against, so `INSTALL anofox_ml FROM community` works in a 2.0.1 CLI once the community build is updated (#109). The DuckDB-Wasm 2.0 builds stay on v2.0.0, the engine `@duckdb/duckdb-wasm` bundles.

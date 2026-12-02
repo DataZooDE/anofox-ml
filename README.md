@@ -172,7 +172,9 @@ SELECT unnest(list(id ORDER BY id)) AS id,
 FROM train ORDER BY score LIMIT 3;
 
 -- clustering on your own distance (here |Δprice|, any pairwise measure works): one row of
--- distances to every point per point, in the same order; Dbscan with "metric": "Precomputed"
+-- distances to every point per point, in the same order. Dbscan, Hdbscan, Optics and
+-- AgglomerativeClustering (not Ward) take "metric": "Precomputed"; AffinityPropagation and
+-- SpectralClustering take similarities with "affinity": "Precomputed"
 WITH p AS (SELECT id, price FROM train WHERE store = 'store_0' AND id < 120),
      d AS (SELECT a.id, list(abs(a.price - b.price) ORDER BY b.id) AS dist FROM p a, p b GROUP BY a.id)
 SELECT unnest(list(id ORDER BY id)) AS id,

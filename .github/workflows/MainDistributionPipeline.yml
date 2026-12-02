@@ -25,9 +25,26 @@ jobs:
       # anofox_ml needs 1.88 (perpetual): the wasm builds run in the job below.
       exclude_archs: "wasm_mvp;wasm_eh;wasm_threads"
 
-  # The same source against DuckDB 2.0 (src/include/duckdb_compat.hpp).
+  # The same source against DuckDB 2.0 (src/include/duckdb_compat.hpp), at the
+  # 2.0 release community-extensions builds against (v2.0.1, #109). The wasm
+  # builds stay on v2.0.0 (duckdb-2-wasm-build): DuckDB-Wasm only loads an
+  # extension built for its own engine, and no @duckdb/duckdb-wasm bundles
+  # v2.0.1 yet (1.33.1-dev127.0 is still v2.0.0).
   duckdb-2-build:
     name: Build extension binaries (DuckDB 2.0)
+    uses: duckdb/extension-ci-tools/.github/workflows/_extension_distribution.yml@v2.0-cyanoptera
+    with:
+      duckdb_version: v2.0.1
+      ci_tools_version: v2.0-cyanoptera
+      exclude_archs: "wasm_mvp;wasm_eh;wasm_threads"
+      extension_name: anofox_ml
+      enable_rust: true
+      reduced_ci_mode: disabled
+
+  # DuckDB 2.0 wasm builds, on v2.0.0 to match the DuckDB-Wasm 2.0 the tests
+  # and the playground run (see duckdb-2-build).
+  duckdb-2-wasm-build:
+    name: Build extension binaries (DuckDB-Wasm 2.0)
     uses: duckdb/extension-ci-tools/.github/workflows/_extension_distribution.yml@v2.0-cyanoptera
     with:
       duckdb_version: v2.0.0
@@ -37,7 +54,7 @@ jobs:
       # atomics, and Rust's prebuilt std is not (it would take a nightly
       # build-std). No wasm_threads extension loads in DuckDB-Wasm anyway
       # (extension-ci-tools#453); wasm_eh and wasm_mvp are built and tested.
-      exclude_archs: "wasm_threads"
+      exclude_archs: "wasm_threads;linux_amd64;linux_arm64;linux_amd64_musl;linux_arm64_musl;osx_amd64;osx_arm64;windows_amd64;windows_arm64;windows_amd64_mingw"
       extension_name: anofox_ml
       enable_rust: true
       reduced_ci_mode: disabled
@@ -122,7 +139,7 @@ jobs:
   # DuckDB 2.0 npm builds have one single-threaded bundle (base), as wasm_eh.
   wasm-runtime:
     name: DuckDB-Wasm runtime (${{ matrix.duckdb }}, ${{ matrix.duckdb_arch }})
-    needs: [wasm, duckdb-2-build]
+    needs: [wasm, duckdb-2-wasm-build]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -165,7 +182,7 @@ jobs:
   # memory (duckdb/extension-ci-tools#453, duckdb/duckdb-wasm#2041).
   wasm-browser:
     name: DuckDB-Wasm in the browser (v2.0.0, wasm_eh)
-    needs: duckdb-2-build
+    needs: duckdb-2-wasm-build
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -263,7 +280,7 @@ jobs:
   release:
     name: GitHub release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [duckdb-stable-build, duckdb-2-build, wasm, wasm-runtime, wasm-browser, doc-snippets, build-and-test-rust]
+    needs: [duckdb-stable-build, duckdb-2-build, duckdb-2-wasm-build, wasm, wasm-runtime, wasm-browser, doc-snippets, build-and-test-rust]
     runs-on: ubuntu-latest
     permissions:
       contents: write

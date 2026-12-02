@@ -20,11 +20,11 @@ FROM (SELECT ml_learning_curve_agg('OlsRegressor', y, [a, b]) AS lc FROM t);
 ----
 5	true	true	true
 
-# 0.5 * 225 rows rounds up (scikit-learn truncates to 112: sipemu/anofox-ml#275)
+# 0.5 * 225 rows truncates to 112, as in scikit-learn (anofox-ml 0.8)
 query I
 SELECT [x.train_size FOR x IN ml_learning_curve_agg('OlsRegressor', y, [a, b], '{}', '{"train_sizes": [0.5, 1.0], "cv": 4}')] FROM t;
 ----
-[113, 225]
+[112, 225]
 
 # validation curve over a grid: one row per parameter set
 query III

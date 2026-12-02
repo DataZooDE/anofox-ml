@@ -1,0 +1,102 @@
+# name: test/sql/ml_registry_methods.test
+# description: SQL functions for the anofox-ml 0.8 registry methods (#111)
+# group: [anofox_ml]
+
+require anofox_ml
+
+statement ok
+SET anofox_telemetry_enabled = false;
+
+statement ok
+CREATE TABLE t AS
+SELECT i, (hash(i, 'a') % 100) / 10.0 AS a, (hash(i, 'b') % 100) / 10.0 AS b, (i % 2)::DOUBLE AS c
+FROM range(60) r(i);
+
+# staged probabilities: n_estimators x classes values, each stage summing to 1
+query III
+SELECT len(p), abs(p[5] + p[6] - 1) < 1e-12, len(ml_staged_decision_function(m, [1.0, 2.0]))
+FROM (SELECT m, ml_staged_predict_proba(m, [1.0, 2.0]) AS p
+      FROM (SELECT ml_fit_agg('GradientBoostingClassifier', c, [a, b], '{"n_estimators": 3}') AS m FROM t));
+----
+6	true	3
+
+# leaf indices: one per tree, as BIGINT
+query II
+SELECT len(l), typeof(l)
+FROM (SELECT ml_leaf_indices(ml_fit_agg('RandomForestRegressor', a + b, [a, b], '{"n_estimators": 4, "seed": 0}'), [1.0, 2.0]) AS l FROM t);
+----
+4	BIGINT[]
+
+# out-of-bag results: one per training row (NaN for a row never out of bag)
+query II
+SELECT len(ml_oob_prediction(r)), len(ml_oob_decision_function(k)[1])
+FROM (SELECT ml_fit_agg('RandomForestRegressor', a + b, [a, b], '{"n_estimators": 20, "oob_score": true}') AS r,
+             ml_fit_agg('RandomForestClassifier', c, [a, b], '{"n_estimators": 20, "oob_score": true}') AS k FROM t);
+----
+60	2
+
+# Gaussian process: log-marginal likelihood, joint covariance and draws over a set of rows
+statement ok
+CREATE TABLE gp AS SELECT ml_fit_agg('GaussianProcessRegressor', a + b, [a, b]) AS m FROM t;
+
+query IIII
+SELECT ml_log_marginal_likelihood(m) < 0, len(cov), len(cov[1]), len(draws[1])
+FROM gp, (SELECT ml_predict_cov_agg(m, [a, b] ORDER BY i) AS cov,
+                 ml_sample_y_agg(m, [a, b], '{"n_samples": 3, "seed": 1}' ORDER BY i) AS draws
+          FROM t, gp WHERE i < 4);
+----
+true	4	4	3
+
+# GaussianMixture: BIC / AIC over the rows, and draws
+statement ok
+CREATE TABLE gm AS SELECT ml_fit_agg('GaussianMixture', [a, b], '{"n_components": 2, "seed": 0}') AS m FROM t;
+
+query III
+SELECT ml_bic(m, [a, b]) > ml_aic(m, [a, b]), len(ml_sample(any_value(m), 5)), len(ml_sample(any_value(m), 5, 3)[1])
+FROM t, gm;
+----
+true	5	2
+
+# radius neighbours: every returned row is within the radius, nearest first
+query II
+SELECT list_max(r.distances) <= 2.0, r.distances = list_sort(r.distances)
+FROM (SELECT ml_radius_neighbors(ml_fit_agg('KnnRegressor', a, [a, b]), [1.0, 2.0], 2.0) AS r FROM t);
+----
+true	true
+
+statement error
+SELECT ml_radius_neighbors(ml_fit_agg('KnnRegressor', a, [a, b]), [1.0, 2.0]) FROM t;
+----
+radius
+
+# output feature names, with default or given input names
+query II
+SELECT ml_feature_names_out(m), ml_feature_names_out(m, ['price', 'dow'])
+FROM (SELECT ml_fit_agg('PolynomialFeatures', [a, b], '{"degree": 2}') AS m FROM t);
+----
+[1, x0, x1, x0^2, x0 x1, x1^2]	[1, price, dow, price^2, price dow, dow^2]
+
+statement error
+SELECT ml_feature_names_out(ml_fit_agg('PolynomialFeatures', [a, b]), ['price']) FROM t;
+----
+got 1 names
+
+# a method the kind lacks names the kinds that have it
+statement error
+SELECT ml_bic(m, [b]) FROM t, (SELECT ml_fit_agg('OlsRegressor', a, [b]) AS m FROM t);
+----
+does not support bic
+
+# GLM prediction intervals (inference: true): the Wald interval of the mean
+query II
+SELECT pi.lower < p AND p < pi.upper, pi.lower > 0
+FROM (SELECT ml_predict_interval(m, [5.0], 0.05) AS pi, ml_predict(m, [5.0]) AS p
+      FROM (SELECT ml_fit_agg('PoissonRegressor', floor(a), [b], '{"inference": true}') AS m FROM t));
+----
+true	true
+
+query I
+SELECT pi.lower BETWEEN 0 AND 1 AND pi.upper BETWEEN 0 AND 1
+FROM (SELECT ml_predict_interval(ml_fit_agg('LogisticRegressor', c, [a], '{"inference": true}'), [5.0], 0.05) AS pi FROM t);
+----
+true

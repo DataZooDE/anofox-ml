@@ -22,6 +22,7 @@ mod features;
 mod impute;
 mod inspect;
 mod interchange;
+mod methods;
 mod metrics;
 mod select;
 mod selection;
@@ -71,7 +72,7 @@ struct Meta {
 type CachedModel = Option<(u64, usize, Meta, Box<dyn DynModel>)>;
 
 /// Prediction methods callable through [`anofox_ml_apply`].
-const METHODS: [&str; 10] = [
+const METHODS: [&str; 13] = [
     "predict",
     "predict_std",
     "predict_proba",
@@ -82,6 +83,9 @@ const METHODS: [&str; 10] = [
     "inverse_transform",
     "score_samples",
     "staged_predict",
+    "staged_predict_proba",
+    "staged_decision_function",
+    "apply",
 ];
 
 #[repr(C)]
@@ -477,6 +481,9 @@ fn run_method(
         "inverse_transform" => model.inverse_transform(x),
         "score_samples" => model.score_samples(x),
         "staged_predict" => model.staged_predict(x),
+        "staged_predict_proba" => model.staged_predict_proba(x),
+        "staged_decision_function" => model.staged_decision_function(x),
+        "apply" => model.apply(x),
         "labels" => model.labels(),
         "embedding" => model.embedding(),
         _ => Err(anofox_ml_core::RustMlError::InvalidParameter(format!(

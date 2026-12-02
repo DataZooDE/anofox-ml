@@ -1398,6 +1398,47 @@ void MlKneighborsFunction(DataChunk &args, ExpressionState &state, Vector &resul
     }
 }
 
+// ml_radius_neighbors(model BLOB, x DOUBLE[] [, radius DOUBLE]) -> STRUCT(indices, distances):
+// the training rows within the radius (default: the model's fitted radius).
+void MlRadiusNeighborsFunction(DataChunk &args, ExpressionState &state, Vector &result) {
+    std::vector<std::pair<idx_t, Value>> rows_out;
+    auto search = [&](string_t model, std::vector<idx_t> &run, std::vector<double> &rx, idx_t n_cols, double radius) {
+        AnofoxMlDoubles counts {nullptr, 0}, dist {nullptr, 0}, idx {nullptr, 0};
+        Check(anofox_ml_radius_neighbors(reinterpret_cast<const uint8_t *>(model.GetData()), model.GetSize(),
+                                         rx.data(), run.size(), n_cols, radius, &counts, &dist, &idx),
+              "ml_radius_neighbors");
+        size_t at = 0;
+        for (idx_t r = 0; r < run.size(); r++) {
+            vector<Value> indices, distances;
+            for (size_t j = 0; j < static_cast<size_t>(counts.data[r]); j++, at++) {
+                indices.push_back(Value::BIGINT(static_cast<int64_t>(idx.data[at])));
+                distances.push_back(Value::DOUBLE(dist.data[at]));
+            }
+            child_list_t<Value> fields;
+            fields.emplace_back("indices", Value::LIST(LogicalType(LogicalTypeId::BIGINT), std::move(indices)));
+            fields.emplace_back("distances", Value::LIST(LogicalType(LogicalTypeId::DOUBLE), std::move(distances)));
+            rows_out.emplace_back(run[r], Value::STRUCT(std::move(fields)));
+        }
+        anofox_ml_free_doubles(counts);
+        anofox_ml_free_doubles(dist);
+        anofox_ml_free_doubles(idx);
+    };
+    ApplyBatchedWith(args, "ml_radius_neighbors", result,
+                     [&](string_t model, std::vector<double> &x, std::vector<idx_t> &rows, idx_t n_cols) {
+                         if (args.ColumnCount() < 3) {
+                             search(model, rows, x, n_cols, std::nan(""));
+                             return;
+                         }
+                         ByAlpha(args, result, rows, x, n_cols,
+                                 [&](std::vector<idx_t> &run, std::vector<double> &rx, double radius) {
+                                     search(model, run, rx, n_cols, radius);
+                                 });
+                     });
+    for (auto &row : rows_out) {
+        result.SetValue(row.first, row.second);
+    }
+}
+
 void MlPredictSetFunction(DataChunk &args, ExpressionState &state, Vector &result) {
     // Collect per row first: the list child vector is appended to in row order.
     std::vector<std::pair<idx_t, std::vector<std::string>>> sets;
@@ -1622,6 +1663,49 @@ void ConformalFinalize(Vector &state_vector, compat::FinalizeInput &, Vector &re
         compat::FlatData<string_t>(result)[row] =
             StringVector::AddStringOrBlob(result, reinterpret_cast<const char *>(blob.data), blob.len);
         anofox_ml_free_bytes(blob);
+    }
+}
+
+//===--------------------------------------------------------------------===//
+// Outputs over a set of rows (#111), as aggregates (model BLOB, x DOUBLE[] [, options VARCHAR]):
+// ml_bic / ml_aic / ml_perplexity -> DOUBLE; ml_predict_cov_agg -> DOUBLE[][] (n x n);
+// ml_sample_y_agg -> DOUBLE[][] (one list of draws per row; options n_samples, seed).
+// Rows are in input order: use ORDER BY inside the aggregate.
+//===--------------------------------------------------------------------===//
+// Row-major n x cols values as DOUBLE[][] (defined with the model outputs).
+Value RowsValue(const AnofoxMlDoubles &out, size_t cols);
+
+constexpr char kBic[] = "ml_bic";
+constexpr char kAic[] = "ml_aic";
+constexpr char kPerplexity[] = "ml_perplexity";
+constexpr char kPredictCov[] = "ml_predict_cov_agg";
+constexpr char kSampleY[] = "ml_sample_y_agg";
+constexpr char kBicMethod[] = "bic";
+constexpr char kAicMethod[] = "aic";
+constexpr char kPerplexityMethod[] = "perplexity";
+constexpr char kPredictCovMethod[] = "predict_cov";
+constexpr char kSampleYMethod[] = "sample_y";
+
+template <const char *FUNCTION, const char *METHOD>
+void RowsOutputFinalize(Vector &state_vector, compat::FinalizeInput &, Vector &result, idx_t count, idx_t offset) {
+    auto states = FlatVector::GetData<ConformalState *>(state_vector);
+    const bool scalar = result.GetType().id() == LogicalTypeId::DOUBLE;
+    for (idx_t i = 0; i < count; i++) {
+        auto &s = *states[i];
+        idx_t row = i + offset;
+        if (s.n_rows == 0) {
+            FlatVector::SetNull(result, row, true);
+            continue;
+        }
+        CaptureUse(FUNCTION);
+        AnofoxMlDoubles out {nullptr, 0};
+        size_t cols = 0;
+        Check(anofox_ml_rows_output(reinterpret_cast<const uint8_t *>(s.model->data()), s.model->size(), METHOD,
+                                    s.x->data(), s.n_rows, s.n_cols, s.options->c_str(), &out, &cols),
+              FUNCTION);
+        Value v = scalar ? Value::DOUBLE(out.data[0]) : RowsValue(out, cols);
+        anofox_ml_free_doubles(out);
+        result.SetValue(row, v);
     }
 }
 
@@ -2020,10 +2104,11 @@ scalar_function_t MakeListFunction(const char *function, const char *method) {
         });
         auto entries = compat::FlatData<list_entry_t>(result);
         idx_t offset = ListVector::GetListSize(result);
+        const bool integers = ListType::GetChildType(result.GetType()).id() == LogicalTypeId::BIGINT;
         for (auto &r : rows) {
             entries[r.first] = list_entry_t(offset, r.second.size());
             for (double d : r.second) {
-                ListVector::PushBack(result, Value::DOUBLE(d));
+                ListVector::PushBack(result, integers ? Value::BIGINT(static_cast<int64_t>(d)) : Value::DOUBLE(d));
             }
             offset += r.second.size();
         }
@@ -2031,6 +2116,101 @@ scalar_function_t MakeListFunction(const char *function, const char *method) {
             result.SetVectorType(VectorType::CONSTANT_VECTOR);
         }
     };
+}
+
+//===--------------------------------------------------------------------===//
+// Model-level outputs (#111):
+// ml_oob_prediction(model) -> DOUBLE[], ml_oob_decision_function(model) -> DOUBLE[][],
+// ml_log_marginal_likelihood(model) -> DOUBLE, ml_sample(model, n [, seed]) -> DOUBLE[][]
+//===--------------------------------------------------------------------===//
+Value RowsValue(const AnofoxMlDoubles &out, size_t cols) {
+    vector<Value> rows;
+    for (size_t r = 0; cols && r < out.len / cols; r++) {
+        vector<Value> row;
+        for (size_t c = 0; c < cols; c++) {
+            row.push_back(Value::DOUBLE(out.data[r * cols + c]));
+        }
+        rows.push_back(Value::LIST(LogicalType(LogicalTypeId::DOUBLE), std::move(row)));
+    }
+    return Value::LIST(LogicalType::LIST(LogicalType(LogicalTypeId::DOUBLE)), std::move(rows));
+}
+
+scalar_function_t MakeModelOutputFunction(const char *function, const char *method) {
+    return [function, method](DataChunk &args, ExpressionState &state, Vector &result) {
+        CaptureUse(function);
+        const std::string m = method;
+        for (idx_t i = 0; i < args.size(); i++) {
+            auto model = args.data[0].GetValue(i);
+            Value n = args.ColumnCount() > 1 ? args.data[1].GetValue(i) : Value::BIGINT(0);
+            Value seed = args.ColumnCount() > 2 ? args.data[2].GetValue(i) : Value::BIGINT(0);
+            if (model.IsNull() || n.IsNull() || seed.IsNull()) {
+                result.SetValue(i, Value(result.GetType()));
+                continue;
+            }
+            if (n.GetValue<int64_t>() < 0 || seed.GetValue<int64_t>() < 0) {
+                throw InvalidInputException("%s: n and seed must be non-negative", function);
+            }
+            const auto &blob = StringValue::Get(model);
+            AnofoxMlDoubles out {nullptr, 0};
+            size_t cols = 0;
+            Check(anofox_ml_model_output(reinterpret_cast<const uint8_t *>(blob.data()), blob.size(), method,
+                                         n.GetValue<int64_t>(), seed.GetValue<int64_t>(), &out, &cols),
+                  function);
+            Value v;
+            if (m == "log_marginal_likelihood") {
+                v = Value::DOUBLE(out.data[0]);
+            } else if (m == "oob_prediction") {
+                vector<Value> vals;
+                for (size_t j = 0; j < out.len; j++) {
+                    vals.push_back(Value::DOUBLE(out.data[j]));
+                }
+                v = Value::LIST(LogicalType(LogicalTypeId::DOUBLE), std::move(vals));
+            } else {
+                v = RowsValue(out, cols);
+            }
+            anofox_ml_free_doubles(out);
+            result.SetValue(i, v);
+        }
+    };
+}
+
+//===--------------------------------------------------------------------===//
+// ml_feature_names_out(model BLOB [, input_names VARCHAR[]]) -> VARCHAR[]
+//===--------------------------------------------------------------------===//
+void MlFeatureNamesOutFunction(DataChunk &args, ExpressionState &state, Vector &result) {
+    CaptureUse("ml_feature_names_out");
+    for (idx_t i = 0; i < args.size(); i++) {
+        auto model = args.data[0].GetValue(i);
+        Value names = args.ColumnCount() > 1 ? args.data[1].GetValue(i) : Value();
+        if (model.IsNull() || (args.ColumnCount() > 1 && names.IsNull())) {
+            result.SetValue(i, Value(result.GetType()));
+            continue;
+        }
+        std::vector<std::string> input;
+        std::vector<const char *> ptrs;
+        if (!names.IsNull()) {
+            for (const auto &n : ListValue::GetChildren(names)) {
+                if (n.IsNull()) {
+                    throw InvalidInputException("ml_feature_names_out: an input name is NULL");
+                }
+                input.push_back(n.GetValue<std::string>());
+            }
+            for (const auto &n : input) {
+                ptrs.push_back(n.c_str());
+            }
+        }
+        const auto &blob = StringValue::Get(model);
+        AnofoxMlStrings out {nullptr, 0};
+        Check(anofox_ml_feature_names_out(reinterpret_cast<const uint8_t *>(blob.data()), blob.size(),
+                                          names.IsNull() ? nullptr : ptrs.data(), ptrs.size(), &out),
+              "ml_feature_names_out");
+        vector<Value> v;
+        for (size_t j = 0; j < out.len; j++) {
+            v.push_back(Value(out.data[j]));
+        }
+        anofox_ml_free_strings(out);
+        result.SetValue(i, Value::LIST(LogicalType(LogicalTypeId::VARCHAR), std::move(v)));
+    }
 }
 
 //===--------------------------------------------------------------------===//
@@ -2397,6 +2577,44 @@ void RegisterMlFunctions(ExtensionLoader &loader) {
     }
     loader.RegisterFunction(importance_set);
     {
+        const auto XL = LogicalType::LIST(LogicalType(LogicalTypeId::DOUBLE));
+        const auto MAT = LogicalType::LIST(XL);
+        struct RowsSpec {
+            const char *name;
+            LogicalType result;
+            aggregate_finalize_t finalize;
+            aggregate_update_t update;
+            aggregate_combine_t combine;
+        };
+        const RowsSpec rows_specs[] = {
+            {kBic, LogicalType(LogicalTypeId::DOUBLE), RowsOutputFinalize<kBic, kBicMethod>,
+             ConformalUpdate<false, kBic, false>, ConformalCombine<kBic>},
+            {kAic, LogicalType(LogicalTypeId::DOUBLE), RowsOutputFinalize<kAic, kAicMethod>,
+             ConformalUpdate<false, kAic, false>, ConformalCombine<kAic>},
+            {kPerplexity, LogicalType(LogicalTypeId::DOUBLE), RowsOutputFinalize<kPerplexity, kPerplexityMethod>,
+             ConformalUpdate<false, kPerplexity, false>, ConformalCombine<kPerplexity>},
+            {kPredictCov, MAT, RowsOutputFinalize<kPredictCov, kPredictCovMethod>,
+             ConformalUpdate<false, kPredictCov, false>, ConformalCombine<kPredictCov>},
+            {kSampleY, MAT, RowsOutputFinalize<kSampleY, kSampleYMethod>, ConformalUpdate<false, kSampleY, false>, ConformalCombine<kSampleY>},
+        };
+        for (const auto &spec : rows_specs) {
+            AggregateFunctionSet set(spec.name);
+            for (bool options : {false, true}) {
+                // (model, x [, options]); the group's rows share one model
+                vector<LogicalType> args {LogicalType(LogicalTypeId::BLOB), XL};
+                if (options) {
+                    args.push_back(LogicalType(LogicalTypeId::VARCHAR));
+                }
+                AggregateFunction f(spec.name, args, spec.result, AggregateFunction::StateSize<ConformalState>,
+                                    compat::StateInit<ConformalInitialize>, spec.update, spec.combine,
+                                    spec.finalize, FunctionNullHandling::SPECIAL_HANDLING, nullptr, nullptr,
+                                    ConformalDestroy);
+                set.AddFunction(f);
+            }
+            loader.RegisterFunction(set);
+        }
+    }
+    {
         ScalarFunctionSet proba_set("ml_predict_proba");
         proba_set.AddFunction(Fallible(ScalarFunction(model_and_x, LogicalType::LIST(DL),
                                                       MakeListFunction("ml_predict_proba", "predict_proba"))));
@@ -2408,10 +2626,41 @@ void RegisterMlFunctions(ExtensionLoader &loader) {
 {"ml_predict_log_proba", "predict_log_proba"}, {"ml_inverse_transform", "inverse_transform"},
         {"ml_transform_y", "transform_y"}, {"ml_predict_targets", "predict"},
         {"ml_score_samples", "score_samples"}, {"ml_staged_predict", "staged_predict"},
+        {"ml_staged_predict_proba", "staged_predict_proba"},
+        {"ml_staged_decision_function", "staged_decision_function"},
     };
     for (const auto &f : list_functions) {
         loader.RegisterFunction(
             Fallible(ScalarFunction(f.first, model_and_x, LogicalType::LIST(DL), MakeListFunction(f.first, f.second))));
+    }
+    loader.RegisterFunction(Fallible(ScalarFunction("ml_leaf_indices", model_and_x,
+                                                    LogicalType::LIST(LogicalType(LogicalTypeId::BIGINT)),
+                                                    MakeListFunction("ml_leaf_indices", "apply"))));
+    {
+        const auto XL = LogicalType::LIST(DL), MAT = LogicalType::LIST(LogicalType::LIST(DL));
+        const auto BI = LogicalType(LogicalTypeId::BIGINT);
+        loader.RegisterFunction(Fallible(ScalarFunction("ml_oob_prediction", {BL}, XL,
+                                                        MakeModelOutputFunction("ml_oob_prediction", "oob_prediction"))));
+        loader.RegisterFunction(Fallible(ScalarFunction(
+            "ml_oob_decision_function", {BL}, MAT,
+            MakeModelOutputFunction("ml_oob_decision_function", "oob_decision_function"))));
+        loader.RegisterFunction(Fallible(ScalarFunction(
+            "ml_log_marginal_likelihood", {BL}, DL,
+            MakeModelOutputFunction("ml_log_marginal_likelihood", "log_marginal_likelihood"))));
+        ScalarFunctionSet sample_set("ml_sample");
+        sample_set.AddFunction(Fallible(ScalarFunction({BL, BI}, MAT, MakeModelOutputFunction("ml_sample", "sample"))));
+        sample_set.AddFunction(
+            Fallible(ScalarFunction({BL, BI, BI}, MAT, MakeModelOutputFunction("ml_sample", "sample"))));
+        loader.RegisterFunction(sample_set);
+        ScalarFunctionSet radius_set("ml_radius_neighbors");
+        radius_set.AddFunction(Fallible(ScalarFunction({BL, XL}, NeighborsType(), MlRadiusNeighborsFunction)));
+        radius_set.AddFunction(Fallible(ScalarFunction({BL, XL, DL}, NeighborsType(), MlRadiusNeighborsFunction)));
+        loader.RegisterFunction(radius_set);
+        ScalarFunctionSet names_set("ml_feature_names_out");
+        names_set.AddFunction(Fallible(ScalarFunction({BL}, LogicalType::LIST(VL), MlFeatureNamesOutFunction)));
+        names_set.AddFunction(
+            Fallible(ScalarFunction({BL, LogicalType::LIST(VL)}, LogicalType::LIST(VL), MlFeatureNamesOutFunction)));
+        loader.RegisterFunction(names_set);
     }
     ScalarFunctionSet transform_set("ml_transform");
     transform_set.AddFunction(

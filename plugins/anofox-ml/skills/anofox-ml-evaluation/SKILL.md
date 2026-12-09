@@ -1,33 +1,26 @@
 ---
 name: anofox-ml-evaluation
 description: >
-  Evaluating, validating and tuning models with the anofox_ml DuckDB
-  extension: metric aggregates (ml_rmse, ml_r2, ml_accuracy, ml_f1,
-  ml_roc_auc, ml_log_loss, …, matching scikit-learn), cross-validation
-  folds (ml_cv_splits_agg, ml_purged_cv_splits_agg,
-  ml_spatial_cv_splits_agg, ml_cross_val_predict_by), hyperparameter search
-  (ml_tune_agg: grid, random, successive halving, TPE), permutation
-  importance and recursive feature elimination (ml_rfe_agg), and
-  uncertainty: conformal prediction intervals / sets (ml_conformalize_agg,
-  ml_predict_interval, ml_predict_set, conformal kinds) with coverage
-  checks. Use for "how good is this model", "cross-validate", "tune
-  hyperparameters", "which features matter" or "prediction intervals" in
-  SQL.
+  Judge and improve models in DuckDB with the anofox_ml extension. Use to
+  ask how good a model is (RMSE, AUC, F1, …), cross-validate (incl. time
+  series, grouped, purged, spatial), compare models or settings, tune
+  hyperparameters, find which features matter, or add prediction intervals
+  with guaranteed coverage in SQL.
 version: 0.5.0
 user-invocable: false
 ---
 
-# anofox_ml — metrics, cross-validation, tuning, intervals
+# anofox_ml — score, validate, tune, quantify uncertainty
 
-**Extension:** `anofox_ml` v0.5.0 | Fitting and predicting basics are in the modeling skill.
+Fitting and predicting basics are in the modeling skill.
 
 Evaluate on rows the model did not train on: a hold-out table, CV folds, or `ml_cross_val_predict_by`. In-sample scores of flexible models (forests, boosting, kNN) are near perfect and say nothing.
 
-## Metrics
+## Score a model on held-out rows
 
 Aggregates over `(y_true, y_pred)`: they score any prediction column, per `GROUP BY` group. NULL rows are skipped; an empty group gives NULL.
 
-| Task | Aggregates |
+| Prediction | Aggregates |
 |---|---|
 | Regression `(y, y_pred)` | `ml_r2`, `ml_mse`, `ml_rmse`, `ml_mae`, `ml_mape`, `ml_median_absolute_error`, `ml_max_error`, `ml_explained_variance`, `ml_mean_squared_log_error` |
 | Labels `(y, y_pred [, options [, weight]])` | `ml_accuracy`, `ml_precision`, `ml_recall`, `ml_f1`, `ml_fbeta`; options `average` (`binary` default, `macro`, `micro`, `weighted`), `pos_label`, `zero_division`, `labels`, `beta`. `DOUBLE` or `VARCHAR` labels |
@@ -47,9 +40,11 @@ SELECT ml_roc_auc(churned, ml_predict_proba(model, [tenure, calls])[2]) AS auc,
 FROM customers, m WHERE id >= 700;
 ```
 
-## Cross-validation
+## Cross-validate
 
-`ml_cross_val_predict_by` is the one-call route: out-of-fold predictions for every labelled row, plus its `split`.
+Choose the split by how the rows were produced: rows in time order → `time_series`; several rows per customer / store / patient → a `group_*` method; a label that spans a time window → purged folds; nearby locations → spatial folds; otherwise `kfold` (`stratified_kfold` for classes). A random split on such data leaks and flatters the score.
+
+`ml_cross_val_predict_by` is the one-call route: out-of-fold predictions for every labelled row, plus its `split`; `method :=` takes the methods below (default `kfold`) that need no `y` or `groups`.
 
 ```sql
 SELECT store, ml_rmse(units, prediction) AS cv_rmse
@@ -80,7 +75,7 @@ SELECT split, ml_rmse(units, ml_predict(model, [price, promo, dow])) AS rmse
 FROM f JOIN m USING (split) WHERE role = 'test' GROUP BY split ORDER BY split;
 ```
 
-## Model selection
+## Compare models and settings
 
 `(kind, y, [x…] [, params [, options]])` aggregates; options `cv` (5), `metric`, `metric_options`, `seed`, `stratify`:
 
@@ -90,7 +85,7 @@ FROM f JOIN m USING (split) WHERE role = 'test' GROUP BY split ORDER BY split;
 - `ml_nested_cv_agg` → `STRUCT(score, score_std, folds)`: unbiased estimate of a grid search (`param_grid`, `inner_cv` 3).
 - `ml_bootstrap_validate_agg` → apparent, out-of-bag, .632, .632+, optimism-corrected (Harrell) on the metric's scale (`n_bootstraps` 200).
 
-## Hyperparameter search
+## Tune hyperparameters
 
 `ml_tune_agg(kind, y, [x…], search_space [, options])` → `STRUCT(best_params, best_score, model, trials)`. `model` is the best candidate refitted on all rows; `trials` is JSON with every candidate's mean / std CV score or its error. One search per group.
 
@@ -106,7 +101,7 @@ FROM (SELECT store, ml_tune_agg('HistGradientBoostingRegressor', units, [price, 
       FROM train GROUP BY store) ORDER BY store;
 ```
 
-## Which features matter
+## Find which features matter
 
 | Function | Use |
 |---|---|
@@ -121,7 +116,7 @@ SELECT unnest(ml_permutation_importance_agg(model, units, [price, promo, dow, no
 FROM test, m GROUP BY model;
 ```
 
-## Prediction intervals and sets
+## Add prediction intervals or sets
 
 Coverage ≥ `1 − alpha` holds when calibration and new rows are exchangeable. Check it on held-out rows with `ml_coverage` (intervals) or `ml_set_coverage` / `ml_mean_set_size` (sets).
 

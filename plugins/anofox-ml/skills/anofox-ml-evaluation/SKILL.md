@@ -28,6 +28,7 @@ Aggregates over `(y_true, y_pred)`: they score any prediction column, per `GROUP
 | Scores / probabilities | `ml_roc_auc(y, score \| proba[])`, `ml_log_loss(y, proba[])`, `ml_brier_score(y, p)`, `ml_average_precision(y, score)` |
 | Clustering | `ml_adjusted_rand`, `ml_normalized_mutual_info`, `ml_silhouette(x DOUBLE[], label)` |
 | Intervals / quantiles | `ml_coverage(y, lower, upper)`, `ml_interval_score(y, lower, upper, alpha)`, `ml_mean_pinball_loss(y, q, alpha)` |
+| Rankings | no aggregate; NDCG@k in plain SQL: advanced skill |
 | Tables | `ml_confusion_matrix(y, y_pred [, options [, weight]])` → `STRUCT(labels, matrix)`; `ml_classification_report(…)` → per-class `STRUCT(label, precision, recall, f1, support)`; `ml_roc_curve(y, score)` → `STRUCT(threshold, fpr, tpr)[]`; `ml_precision_recall_curve(y, score)` → `STRUCT(threshold, precision, recall)[]` (last point: NULL threshold) |
 
 For a binary model, `ml_predict_proba(model, x)[2]` is the probability of the second of `ml_model_info(model).classes` (the positive class for 0/1 targets).
@@ -111,14 +112,15 @@ FROM (SELECT store, ml_tune_agg('HistGradientBoostingRegressor', units, [price, 
 | `Rfecv`, `SequentialFeatureSelector` kinds | selection by CV score, through `ml_fit_agg` + `ml_transform` |
 
 ```sql
-WITH m AS (SELECT ml_fit_agg('RandomForestRegressor', units, [price, promo, dow, noise], '{"n_estimators": 30, "seed": 0}') AS model FROM train)
+-- a kNN model has no built-in importances; permutation works for it like for any kind
+WITH m AS (SELECT ml_fit_agg('KnnRegressor', units, [price, promo, dow, noise], '{"n_neighbors": 10}') AS model FROM train)
 SELECT unnest(ml_permutation_importance_agg(model, units, [price, promo, dow, noise], '{"n_repeats": 3}'), recursive := true)
 FROM test, m GROUP BY model;
 ```
 
 ## Add prediction intervals or sets
 
-Coverage ≥ `1 − alpha` holds when calibration and new rows are exchangeable. Check it on held-out rows with `ml_coverage` (intervals) or `ml_set_coverage` / `ml_mean_set_size` (sets).
+Coverage ≥ `1 − alpha` holds when calibration and new rows are exchangeable. Check it on held-out rows with `ml_coverage` (intervals) or `ml_set_coverage` / `ml_mean_set_size` (sets). Measured coverage has sampling noise of about `sqrt(alpha (1 − alpha) / n)`: 0.87 for a 90 % interval on 600 rows (SE ≈ 0.012) is noise, not a failure; a gap beyond ~3 SE means the rows are not exchangeable (drift, time order).
 
 - **Any fitted model:** calibrate on held-out rows with `ml_conformalize_agg(model, y, [x…])`, then `ml_predict_interval(model, x, alpha)` → `STRUCT(lower, upper)` (regressors) or `ml_predict_set(model, x, alpha)` → `VARCHAR[]` (classifiers), at any `alpha`.
 - **Conformal kinds** calibrate themselves at fit time; base model as `estimator` + `estimator_params`: `SplitConformalRegressor`, `CrossConformalRegressor` (CV+ / jackknife+), `NormalizedConformalRegressor` (adaptive widths), `ConformalizedQuantileRegressor` (CQR, `alpha` fixed at fit), `MondrianConformalRegressor` / `MondrianConformalClassifier` (coverage per group id in feature `group_column`), `SplitConformalClassifier` (LAC / APS / RAPS).

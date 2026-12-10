@@ -60,9 +60,11 @@ SELECT ml_predict_label(model, list_concat(ml_transform(e, ['monthly', 'web']), 
 ```
 
 ```sql
-WITH v AS (SELECT ml_fit_agg('TfidfVectorizer', body, '{"min_df": 2}') AS vec FROM mails),
-     m AS (SELECT vec, ml_fit_agg('LinearSvc', label, ml_transform(vec, body)) AS model FROM mails, v GROUP BY vec)
-SELECT ml_predict_label(model, ml_transform(vec, 'free money prize')) FROM m;
+-- fit vectorizer and classifier on training rows only; score held-out rows
+WITH v AS (SELECT ml_fit_agg('TfidfVectorizer', body, '{"min_df": 2}') AS vec FROM mails WHERE id % 5 <> 0),
+     m AS (SELECT vec, ml_fit_agg('LinearSvc', label, ml_transform(vec, body)) AS model FROM mails, v WHERE id % 5 <> 0 GROUP BY vec)
+SELECT ml_accuracy(label, ml_predict_label(model, ml_transform(vec, body))) AS held_out_accuracy
+FROM mails, m WHERE id % 5 = 0;
 ```
 
 ## Segment rows, find anomalies, embed rows
@@ -83,9 +85,19 @@ SELECT id, outlier_score FROM ml_outlier_score_by('points', region, id, [x, y], 
 
 Kinds:
 
-- **Segments:** `KMeans`, `MiniBatchKMeans`, `BisectingKMeans` (known count); `Dbscan`, `Hdbscan`, `Optics` (density, label `-1` = noise); `MeanShift` (bandwidth from `ml_estimate_bandwidth_agg`), `Birch`, `AffinityPropagation`, `AgglomerativeClustering`, `SpectralClustering`, `GaussianMixture`, `BayesianGaussianMixture`. Judge the count with `ml_silhouette` (evaluation skill).
-- **Anomalies:** `IsolationForest`, `LocalOutlierFactor`, `OneClassSvm`, `EllipticEnvelope`; for Gaussian-ish data, the Mahalanobis distance below.
+- **Segments:** `KMeans`, `MiniBatchKMeans`, `BisectingKMeans` (known count); `Dbscan`, `Hdbscan`, `Optics` (density, label `-1` = noise); `MeanShift` (bandwidth from `ml_estimate_bandwidth_agg`), `Birch`, `AffinityPropagation`, `AgglomerativeClustering`, `SpectralClustering`, `GaussianMixture`, `BayesianGaussianMixture`. Pick the count by fitting several and comparing `ml_silhouette` (higher is better, at most 1):
+- **Anomalies:** `IsolationForest`, `LocalOutlierFactor`, `OneClassSvm`, `EllipticEnvelope`; for Gaussian-ish data, the Mahalanobis distance below. When groups (machines, sensors, stores) have different normal levels, score per group (`group_col`): a global score flags whole groups instead of odd rows.
 - **Embeddings:** `TSne`, `Isomap`, `LocallyLinearEmbedding`, `ClassicalMds`, …
+
+```sql
+WITH k AS (SELECT unnest([2, 3, 4, 5]) AS k),
+     c AS (SELECT k, unnest(list([x, y] ORDER BY id)) AS xy,
+                  unnest(ml_cluster_agg('KMeans', [x, y], json_object('n_clusters', k, 'seed', 0) ORDER BY id)) AS cluster
+           FROM points, k GROUP BY k)
+SELECT k, round(ml_silhouette(xy, cluster), 3) AS silhouette FROM c GROUP BY k ORDER BY k;
+```
+
+Then describe each segment by its feature averages per cluster.
 
 The macros wrap aggregates that return one entry per input row, **in input order**: `ml_cluster_agg`, `ml_outlier_score_agg`, `ml_fit_transform_agg(kind, [y,] [x…] [, params [, weight]])`. Using them directly, put the same `ORDER BY` inside every aggregate of the query and `unnest` side by side:
 

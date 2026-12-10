@@ -39,6 +39,14 @@ SELECT ml_r2(units, ml_predict(model, [price, promo, dow])) AS test_r2 FROM test
          "final_estimator": {"estimator": "OlsRegressor", "estimator_params": {}}}') AS model FROM train);
 ```
 
+```sql
+-- threshold tuned for F1; read it back from the fitted state, check it on held-out rows
+WITH m AS (SELECT ml_fit_agg('TunedThresholdClassifierCV', churned, [x1, x2],
+                  '{"estimator": "LogisticRegressor", "estimator_params": {}, "scoring": "F1"}') AS model FROM customers WHERE id < 700)
+SELECT (ml_model_fitted(model)::JSON->>'threshold')::DOUBLE AS threshold, ml_f1(churned, ml_predict(model, [x1, x2])) AS held_out_f1
+FROM customers, m WHERE id >= 700 GROUP BY model;
+```
+
 ## Counts or rates per exposure
 
 `ml_fit_with_offset_agg(kind, y, [x…], offset [, params [, weight]])` for `PoissonRegressor`, `GammaRegressor`, `TweedieRegressor`, `BinomialRegressor` (proportions `y`, trials as `weight`). The offset is on the link scale, e.g. `ln(exposure)`. `ml_predict(model, x, offset)` gives the expected value at that exposure; `ml_predict(model, x)` the value at offset 0 (the rate).
@@ -47,6 +55,14 @@ SELECT ml_r2(units, ml_predict(model, [price, promo, dow])) AS test_r2 FROM test
 WITH p AS (SELECT *, 1 + id % 4 AS years, (hash(id, 'k') % 3)::DOUBLE AS claims FROM customers),
      m AS (SELECT ml_fit_with_offset_agg('PoissonRegressor', claims, [tenure, calls], ln(years), '{"alpha": 0}') AS model FROM p)
 SELECT ml_predict(model, [24.0, 2.0], ln(3)) AS expected_in_3_years, ml_predict(model, [24.0, 2.0]) AS per_year FROM m;
+```
+
+Check overdispersion before trusting Poisson: the Pearson dispersion `Σ (y − μ)² / μ / (n − p)` should be near 1. Well above 1, the point predictions stay usable but uncertainty is understated: switch to `TweedieRegressor` with `"power"` between 1 and 2 and `"link_power": 0` (log link), or to a negative binomial model in the anofox_statistics extension.
+
+```sql
+WITH m AS (SELECT ml_fit_with_offset_agg('PoissonRegressor', claims, [age], ln(policy_years), '{"alpha": 0}') AS model FROM policies)
+SELECT sum((claims - mu) ** 2 / mu) / (count(*) - 2) AS dispersion
+FROM (SELECT claims, ml_predict(model, [age], ln(policy_years)) AS mu FROM policies, m);
 ```
 
 ## Several targets at once
@@ -62,7 +78,20 @@ SELECT ml_predict_targets(model, [1.0, 0.0, 3.0]) AS units_and_revenue FROM m;
 
 ## Rank results within a query
 
-`ml_fit_with_group_agg(kind, relevance, [x…], query_id [, params [, weight]])` for `LgbmRanker` (LambdaRank) or the ranking objectives of `LgbmRegressor` / `CatBoostRegressor`; `ml_predict` gives scores, rank within a query by `row_number() OVER (PARTITION BY query_id ORDER BY score DESC)`.
+`ml_fit_with_group_agg(kind, relevance, [x…], query_id [, params [, weight]])` for `LgbmRanker` (LambdaRank) or the ranking objectives of `LgbmRegressor` / `CatBoostRegressor`; `ml_predict` gives scores, rank within a query by `row_number() OVER (PARTITION BY query_id ORDER BY score DESC)`. Hold out whole queries, not rows, and score the ranking with NDCG@k (there is no aggregate for it; the SQL is below).
+
+```sql
+CREATE TABLE ranked AS
+WITH m AS (SELECT ml_fit_with_group_agg('LgbmRanker', relevance, [x1, x2], query_id) AS model FROM search_log WHERE query_id < 80)
+SELECT query_id, relevance, row_number() OVER (PARTITION BY query_id ORDER BY ml_predict(model, [x1, x2]) DESC) AS pos,
+       row_number() OVER (PARTITION BY query_id ORDER BY relevance DESC) AS ideal_pos
+FROM search_log, m WHERE query_id >= 80;
+SELECT query_id, relevance FROM ranked WHERE pos <= 3 ORDER BY query_id, pos LIMIT 6;   -- top 3 per query
+SELECT avg(dcg / idcg) AS ndcg_at_3 FROM (
+  SELECT query_id, sum(CASE WHEN pos <= 3 THEN (2 ** relevance - 1) / log2(pos + 1) END) AS dcg,
+         sum(CASE WHEN ideal_pos <= 3 THEN (2 ** relevance - 1) / log2(ideal_pos + 1) END) AS idcg
+  FROM ranked GROUP BY query_id) WHERE idcg > 0;
+```
 
 ## CatBoost with categories, text, embeddings
 
@@ -80,23 +109,20 @@ SELECT d AS dow, ml_predict(gp, [d]) AS mean, ml_predict_std(gp, [d]) AS sd FROM
 
 ## Monitor a deployed model
 
-Cut production rows into chunks (weeks, batches) and compare each with a `reference` period the model is known to work on. `reference` / `analysis` / `source` are table names as strings.
+Cut production rows into chunks (weeks, batches) and compare each with a reference period the model is known to work on. The two macros take their data differently:
 
-| Question | Macro |
-|---|---|
-| Did the inputs shift? | `ml_domain_classifier_drift_by(source, chunk_col, id_col, x_cols, reference [, kind, params, folds := 5, threshold := 0.55, seed])`: a classifier tells each chunk's rows from the `reference` chunk's; out-of-fold ROC AUC ≈ 0.5 means no drift. Returns `chunk, n_reference, n_rows, auc, threshold, drifted` |
-| How large is the error while labels are not in yet? | `ml_dle_estimate_by(reference, analysis, chunk_col, y_col, pred_col, x_cols [, kind, params])`: direct loss estimation (NannyML DLE), models of the absolute / squared error learned on labelled `reference` rows. Returns `chunk, n_rows, estimated_mae, mae_sampling_error, estimated_rmse, rmse_sampling_error` |
-| Which features drifted? | fit a classifier on reference vs. the drifted chunk and read `ml_feature_importances` |
+- **Did the inputs shift?** `ml_domain_classifier_drift_by(source, chunk_col, id_col, x_cols, reference [, kind, params, folds := 5, threshold := 0.55, seed])` reads **one** table, `source` (name as a string); `reference` is a **value of `chunk_col`** in it, not a table. With separate reference and production tables, `UNION ALL` them first with a chunk label. A classifier tells each chunk's rows from the reference chunk's; out-of-fold ROC AUC ≈ 0.5 means no drift. Returns `chunk, n_reference, n_rows, auc, threshold, drifted`.
+- **How large is the error while labels are not in yet?** `ml_dle_estimate_by(reference, analysis, chunk_col, y_col, pred_col, x_cols [, kind, params])` reads **two** tables by name: labelled `reference` rows with the model's prediction in `pred_col`, and unlabelled `analysis` rows chunked by `chunk_col`. Direct loss estimation (NannyML DLE) learns the absolute / squared error on the reference rows. Returns `chunk, n_rows, estimated_mae, mae_sampling_error, estimated_rmse, rmse_sampling_error`.
+- **Which features drifted?** Fit a classifier on reference vs. the drifted chunk and read `ml_feature_importances`.
 
 ```sql
-CREATE TABLE weekly AS SELECT id, 'w' || (day // 200) AS week, price + CASE WHEN day >= 800 THEN 0.5 ELSE 0 END AS price, dow FROM sales;
-SELECT chunk, round(auc, 2) AS auc, drifted FROM ml_domain_classifier_drift_by('weekly', week, id, [price, dow], 'w0') ORDER BY chunk;
-```
+-- reference: the validated period; production: live rows with a week column
+CREATE TABLE monitored AS
+SELECT id, 'reference' AS chunk, price, promo, dow FROM reference
+UNION ALL SELECT id, week, price, promo, dow FROM production;
+SELECT chunk, round(auc, 2) AS auc, drifted
+FROM ml_domain_classifier_drift_by('monitored', chunk, id, [price, promo, dow], 'reference') ORDER BY chunk;
 
-```sql
-CREATE TABLE ref AS SELECT *, ml_predict(m, [price, promo, dow]) AS forecast
-FROM train, (SELECT ml_fit_agg('RidgeRegressor', units, [price, promo, dow]) AS m FROM train WHERE day < 400) WHERE day >= 400;
-CREATE TABLE prod AS SELECT *, ml_predict(m, [price, promo, dow]) AS forecast, day // 50 AS chunk
-FROM test, (SELECT ml_fit_agg('RidgeRegressor', units, [price, promo, dow]) AS m FROM train WHERE day < 400);
-SELECT chunk, round(estimated_mae, 2) AS est_mae FROM ml_dle_estimate_by('ref', 'prod', chunk, units, forecast, [price, promo, dow]) ORDER BY chunk;
+SELECT chunk, round(estimated_mae, 2) AS est_mae, round(estimated_rmse, 2) AS est_rmse
+FROM ml_dle_estimate_by('reference', 'production', week, units, forecast, [price, promo, dow]) ORDER BY chunk;
 ```

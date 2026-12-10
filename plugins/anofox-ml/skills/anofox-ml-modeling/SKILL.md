@@ -58,7 +58,7 @@ A fitting aggregate holds its group in memory; `SET anofox_ml_max_fit_values = n
 
 ## Fit and predict in one call
 
-For a quick look or a forecast, the table macros fit per group and return every source row with its prediction. Pass the table name as a string, columns unquoted, `1` as `group_col` for one model over everything. Rows with a NULL target are predicted but not trained on: append future rows with `y = NULL` to forecast them.
+For a quick look or a forecast, the table macros fit per group and return every source row with its prediction. Pass the table name as a string, columns unquoted, `1` as `group_col` for one model over everything. Rows with a NULL target are predicted but not trained on: append future rows with `y = NULL` to forecast them. Their features must be known in advance (calendar, planned price / promo); a feature only observed later needs its own forecast first.
 
 | Macro | Adds |
 |---|---|
@@ -129,6 +129,8 @@ FROM train;
 | `ml_warm_start_agg(model, y, x [, params])` | more boosting stages (GradientBoosting, HGB, LGBM: raise `n_estimators`) or MLP epochs. 100 + 100 trees on the same rows = a 200-tree fit |
 | `ml_fit_with_validation_agg(kind, y, x, is_validation [, params [, weight]])` | early stopping on rows you mark as validation (HGB with `"early_stopping": "Enabled"`) |
 | `ml_staged_predict(model, x)` | boosting: prediction after every stage (`DOUBLE[]`), to pick the stage count |
+
+Score an updated model on a batch it has not seen yet (the next day's rows), never on the batch just folded in.
 
 ```sql
 CREATE TABLE nb AS SELECT ml_fit_agg('GaussianNB', churn, [tenure, calls]) AS model FROM customers WHERE id < 500;

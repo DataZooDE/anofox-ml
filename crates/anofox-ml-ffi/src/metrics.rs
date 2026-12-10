@@ -37,6 +37,15 @@ struct Options {
     labels: Option<Vec<f64>>,
     /// Miscoverage level of `interval_score`.
     alpha: Option<f64>,
+    /// Ranking metrics: only the top `k` positions count (default all).
+    k: Option<usize>,
+    /// Ranking metrics: `linear` (default, sklearn) or `exponential`
+    /// (`2^rel - 1`, LightGBM).
+    gain: Option<String>,
+    /// Ranking metrics: break score ties by row position (the later row
+    /// first) instead of averaging the gains of tied rows (sklearn
+    /// `ignore_ties`).
+    ignore_ties: Option<bool>,
 }
 
 impl Options {
@@ -106,6 +115,88 @@ pub(crate) const METRICS: &[&str] = &[
     "conformal_margin",
     "mean_pinball_loss",
 ];
+
+/// Ranking metrics: one group is one query's results. Kept out of
+/// [`METRICS`] so cross-validated scoring cannot treat a whole fold as one
+/// query.
+pub(crate) const RANKING_METRICS: &[&str] = &["ndcg", "dcg"];
+
+/// DCG of `relevance` ordered by descending `score`, as sklearn's
+/// `dcg_score`: discount `1 / log2(rank + 1)`, the top `k` ranks, and tied
+/// scores sharing the mean gain of their rows unless `ignore_ties`.
+fn dcg(gains: &[f64], score: &[f64], k: usize, ignore_ties: bool) -> f64 {
+    // sklearn's order: ascending stable sort, reversed (the later of two
+    // tied rows ranks first when ties are ignored)
+    let mut order: Vec<usize> = (0..gains.len()).collect();
+    order.sort_by(|&a, &b| score[a].total_cmp(&score[b]));
+    order.reverse();
+    let discount = |rank: usize| {
+        if rank < k {
+            1.0 / (rank as f64 + 2.0).log2()
+        } else {
+            0.0
+        }
+    };
+    let mut total = 0.0;
+    let mut start = 0;
+    while start < order.len() {
+        let end = if ignore_ties {
+            start + 1
+        } else {
+            let s = score[order[start]];
+            start
+                + order[start..]
+                    .iter()
+                    .take_while(|&&i| score[i] == s)
+                    .count()
+        };
+        let mean = order[start..end].iter().map(|&i| gains[i]).sum::<f64>() / (end - start) as f64;
+        total += mean * (start..end).map(discount).sum::<f64>();
+        start = end;
+    }
+    total
+}
+
+/// `ndcg` / `dcg` of one query: `relevance` (non-negative) and `score`.
+pub(crate) fn ranking_metric(
+    name: &str,
+    options: &str,
+    relevance: &[f64],
+    score: &[f64],
+) -> Result<f64, String> {
+    let o: Options = if options.trim().is_empty() {
+        Options::default()
+    } else {
+        serde_json::from_str(options).map_err(|e| format!("invalid options JSON: {e}"))?
+    };
+    if relevance.iter().chain(score).any(|v| !v.is_finite()) {
+        return Err(format!("{name} needs finite relevance and scores"));
+    }
+    if relevance.iter().any(|&r| r < 0.0) {
+        return Err(format!("{name} needs non-negative relevance"));
+    }
+    let k = match o.k {
+        Some(0) => return Err("k must be at least 1".into()),
+        Some(k) => k,
+        None => relevance.len(),
+    };
+    let gains: Vec<f64> = match o.gain.as_deref() {
+        None | Some("linear") => relevance.to_vec(),
+        Some("exponential") => relevance.iter().map(|r| r.exp2() - 1.0).collect(),
+        Some(g) => return Err(format!("unknown gain '{g}' (linear, exponential)")),
+    };
+    let ignore_ties = o.ignore_ties.unwrap_or(false);
+    let actual = dcg(&gains, score, k, ignore_ties);
+    match name {
+        "dcg" => Ok(actual),
+        "ndcg" => {
+            let ideal = dcg(&gains, relevance, k, true);
+            // sklearn: a query without relevant results scores 0
+            Ok(if ideal > 0.0 { actual / ideal } else { 0.0 })
+        }
+        _ => Err(format!("unknown ranking metric '{name}'")),
+    }
+}
 
 pub(crate) fn metric(
     name: &str,
@@ -296,6 +387,17 @@ pub unsafe extern "C" fn anofox_ml_metric(
         )
         .map_err(|e| e.to_string())?;
         let w = (!w.is_null()).then(|| Array1::from(std::slice::from_raw_parts(w, n).to_vec()));
+        if RANKING_METRICS.contains(&name) {
+            if n_cols != 1 || w.is_some() {
+                return Err(format!("{name} takes one score per row and no weight"));
+            }
+            return ranking_metric(
+                name,
+                options,
+                yt.as_slice().unwrap(),
+                yp.as_slice().unwrap(),
+            );
+        }
         metric(name, options, yt, yp, w)
     };
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)) {
@@ -711,6 +813,48 @@ mod tests {
         assert!(e.contains("needs 1 value"), "{e}");
         let e = metric("mse", "", array![1.0], col(array![1.0]), Some(array![1.0])).unwrap_err();
         assert!(e.contains("does not accept a weight"), "{e}");
+    }
+
+    #[test]
+    fn ranking_metrics_match_sklearn() {
+        let rel = [3.0, 2.0, 3.0, 0.0, 1.0, 2.0];
+        let s = [0.9, 0.8, 0.1, 0.4, 0.4, 0.7];
+        let r = |name, o, s: &[f64]| ranking_metric(name, o, &rel, s).unwrap();
+        let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-12, "{a} != {b}");
+        // sklearn 1.x: ndcg_score / dcg_score([rel], [s], ...)
+        close(r("ndcg", "", &s), 0.943_740_413_959_454_8);
+        close(r("ndcg", r#"{"k": 3}"#, &s), 0.892_931_899_367_639_8);
+        close(
+            r("ndcg", r#"{"ignore_ties": true}"#, &s),
+            0.946_808_876_387_244_5,
+        );
+        close(r("dcg", "", &s), 6.739_245_751_120_949);
+        close(r("dcg", r#"{"k": 3}"#, &s), 5.261_859_507_142_915);
+        let tied = [1.0, 1.0, 1.0, 0.5, 0.5, 0.2];
+        close(r("ndcg", "", &tied), 0.952_760_536_077_691_3);
+        close(r("dcg", r#"{"k": 2}"#, &tied), 4.349_146_009_523_886);
+        // exponential gain on a perfect ranking is 1; by hand on a swap
+        close(r("ndcg", r#"{"gain": "exponential"}"#, &rel), 1.0);
+        let e = ranking_metric(
+            "dcg",
+            r#"{"gain": "exponential"}"#,
+            &[1.0, 3.0],
+            &[2.0, 1.0],
+        )
+        .unwrap();
+        close(e, 1.0 + 7.0 / 3f64.log2());
+        assert_eq!(
+            ranking_metric("ndcg", "", &[0.0, 0.0], &[1.0, 2.0]).unwrap(),
+            0.0
+        );
+        for (o, rel, want) in [
+            (r#"{"k": 0}"#, [1.0, 2.0], "at least 1"),
+            (r#"{"gain": "cubic"}"#, [1.0, 2.0], "unknown gain"),
+            ("", [-1.0, 2.0], "non-negative"),
+        ] {
+            let e = ranking_metric("ndcg", o, &rel, &[1.0, 2.0]).unwrap_err();
+            assert!(e.contains(want), "{e}");
+        }
     }
 
     #[test]

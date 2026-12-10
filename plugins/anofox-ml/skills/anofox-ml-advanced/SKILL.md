@@ -72,18 +72,12 @@ SELECT ml_predict_targets(model, [1.0, 0.0, 3.0]) AS units_and_revenue FROM m;
 
 ## Rank results within a query
 
-`ml_fit_with_group_agg(kind, relevance, [x…], query_id [, params [, weight]])` for `LgbmRanker` (LambdaRank) or the ranking objectives of `LgbmRegressor` / `CatBoostRegressor`; `ml_predict` gives scores, rank within a query by `row_number() OVER (PARTITION BY query_id ORDER BY score DESC)`. Hold out whole queries, not rows, and score the ranking with NDCG@k (there is no aggregate for it; the SQL is below).
+`ml_fit_with_group_agg(kind, relevance, [x…], query_id [, params [, weight]])` for `LgbmRanker` (LambdaRank) or the ranking objectives of `LgbmRegressor` / `CatBoostRegressor`; `ml_predict` gives scores, rank within a query by `row_number() OVER (PARTITION BY query_id ORDER BY score DESC)`. Hold out whole queries, not rows, and score the ranking with `ml_ndcg` per query, averaged.
 
 ```sql
-CREATE TABLE ranked AS
 WITH m AS (SELECT ml_fit_with_group_agg('LgbmRanker', relevance, [x1, x2], query_id) AS model FROM search_log WHERE query_id < 80)
-SELECT query_id, relevance, row_number() OVER (PARTITION BY query_id ORDER BY ml_predict(model, [x1, x2]) DESC) AS pos,
-       row_number() OVER (PARTITION BY query_id ORDER BY relevance DESC) AS ideal_pos
-FROM search_log, m WHERE query_id >= 80;
-SELECT avg(dcg / idcg) AS ndcg_at_3 FROM (
-  SELECT query_id, sum(CASE WHEN pos <= 3 THEN (2 ** relevance - 1) / log2(pos + 1) END) AS dcg,
-         sum(CASE WHEN ideal_pos <= 3 THEN (2 ** relevance - 1) / log2(ideal_pos + 1) END) AS idcg
-  FROM ranked GROUP BY query_id) WHERE idcg > 0;
+SELECT avg(ndcg) AS ndcg_at_3 FROM (
+  SELECT ml_ndcg(relevance, ml_predict(model, [x1, x2]), '{"k": 3}') AS ndcg FROM search_log, m WHERE query_id >= 80 GROUP BY query_id);
 ```
 
 ## CatBoost with categories, text, embeddings

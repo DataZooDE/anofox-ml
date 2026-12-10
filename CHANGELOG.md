@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- Ranking metrics `ml_ndcg` and `ml_dcg` `(relevance, score [, options])`, one query per group, matching scikit-learn's `ndcg_score` / `dcg_score` (options `k`, `gain`, `ignore_ties`) (#117).
+
 ## [0.5.0] - 2026-12-02
 
 Built for **DuckDB v1.5.6** and **v2.0.1** (DuckDB-Wasm: v1.5.6 and v2.0.0), with [anofox-ml](https://github.com/sipemu/anofox-ml) **0.8** from crates.io. Install it with `INSTALL anofox_ml FROM community`, or from the zips below (unsigned; see [Installation](https://github.com/DataZooDE/anofox-ml#installation)). Try it in the browser: https://datazoode.github.io/anofox-ml/

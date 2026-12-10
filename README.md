@@ -465,6 +465,7 @@ Aggregates over `(y_true, y_pred)`: no model is needed, so they score any predic
 | `ml_roc_auc`, `ml_log_loss` `(y, score DOUBLE \| proba DOUBLE[] [, options [, weight]])` | Binary score or per-class probabilities (columns in sorted label order, or `labels`). ROC AUC options: `multi_class` (`ovr`, `ovo`), `average` |
 | `ml_brier_score(y, p [, options [, weight]])`, `ml_average_precision(y, score)` | Binary probabilities and scores |
 | `ml_adjusted_rand`, `ml_normalized_mutual_info` `(labels_true, labels_pred)`, `ml_silhouette(x DOUBLE[], label)` | Clustering |
+| `ml_ndcg`, `ml_dcg` `(relevance, score [, options])` | Ranking of one query (`GROUP BY query_id`, then average), as scikit-learn's `ndcg_score` / `dcg_score`: tied scores share their mean gain. Options: `k` (top positions only), `gain` (`linear` default, `exponential` = `2^rel − 1` as LightGBM), `ignore_ties`. A query without relevant rows scores 0 |
 | `ml_coverage(y, lower, upper)`, `ml_interval_score(y, lower, upper, alpha)` | Prediction intervals |
 | `ml_confusion_matrix(y, y_pred [, options [, weight]])` | `STRUCT(labels VARCHAR[], matrix DOUBLE[][])`: true classes in rows, predicted in columns, labels sorted (or the `labels` option's order). `DOUBLE` or `VARCHAR` labels |
 | `ml_classification_report(y, y_pred [, options [, weight]])` | One `STRUCT(label, precision, recall, f1, support)` per class (`DOUBLE` or `VARCHAR` labels); options `labels`, `beta`, `zero_division` |
@@ -702,6 +703,8 @@ CREATE TABLE ranker AS
 SELECT ml_fit_with_group_agg('LgbmRanker', relevance, [x1, x2], query_id, '{"n_estimators": 50}') AS m FROM search_log;
 SELECT query_id, row_number() OVER (PARTITION BY query_id ORDER BY ml_predict(m, [x1, x2]) DESC) AS position, x1, x2
 FROM search_log, ranker ORDER BY query_id, position LIMIT 10;
+-- mean NDCG@5 over the queries (score held-out queries to judge the ranker)
+SELECT avg(ndcg) FROM (SELECT ml_ndcg(relevance, ml_predict(m, [x1, x2]), '{"k": 5}') AS ndcg FROM search_log, ranker GROUP BY query_id);
 ```
 
 **Text and embeddings with CatBoost.** `ml_fit_with_features_agg` adds text columns (bag of words with naive Bayes / BM25 estimators) and embedding vectors (LDA / kNN) next to the numeric features; predictions take the same columns:

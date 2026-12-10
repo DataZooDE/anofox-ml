@@ -1,38 +1,31 @@
 ---
 name: anofox-ml-features
 description: >
-  Preprocessing and unsupervised learning with the anofox_ml DuckDB
-  extension: scalers and transformers through ml_fit_agg + ml_transform,
-  VARCHAR categories (OneHotEncoder, OrdinalEncoder, TargetEncoder), text
-  (ml_hashing_vectorize, CountVectorizer, TfidfVectorizer), imputation
-  (SimpleImputer, KnnImputer, IterativeImputer, ml_multiple_impute_agg),
-  clustering (ml_cluster_agg, ml_cluster_by), outlier scores
-  (ml_outlier_score_agg, ml_outlier_score_by), embeddings and decomposition
-  (PCA, t-SNE, ml_fit_transform_agg, ml_spectral_embedding_agg),
-  covariance / Mahalanobis, mutual information and feature selection
-  kinds. Use for "prepare features", "cluster / segment rows", "find
-  anomalies", "reduce dimensions" or "encode strings / text" in SQL.
+  Prepare features and learn without labels in DuckDB with the anofox_ml
+  extension. Use to scale or transform columns, encode string categories or
+  text, fill missing values, cluster / segment rows, find anomalies or
+  outliers, reduce dimensions or embed rows, or measure which columns carry
+  information in SQL.
 version: 0.5.0
 user-invocable: false
 ---
 
-# anofox_ml — features, clustering, outliers, embeddings
+# anofox_ml — features, segments, anomalies, embeddings
 
-**Extension:** `anofox_ml` v0.5.0 | Fitting and predicting basics are in the modeling skill.
+Fitting and predicting basics are in the modeling skill.
 
-A transformer is a model like any other: fit it with the unsupervised `ml_fit_agg(kind, [x…] [, params])`, keep the BLOB, and apply it with `ml_transform(model, [x…])`, which returns a `DOUBLE[]`. Chain steps by feeding one `ml_transform` into the next fit, and concatenate blocks with `list_concat`.
+A transformer is a model like any other: fit it with the unsupervised `ml_fit_agg(kind, [x…] [, params])`, keep the BLOB, and apply it with `ml_transform(model, [x…])`, which returns a `DOUBLE[]`. Fit transformers on training rows only and apply the same BLOB to every later row. Chain steps by feeding one `ml_transform` into the next fit, and concatenate blocks with `list_concat`.
 
-## Transformers
+## Scale, transform, reduce dimensions
 
-| Group | Kinds |
+| Goal | Kinds |
 |---|---|
-| Scaling | `StandardScaler`, `MinMaxScaler`, `MaxAbsScaler`, `RobustScaler`, `Normalizer`, `PowerTransformer`, `QuantileTransformer` |
-| Construction | `PolynomialFeatures`, `SplineTransformer`, `RcsTransformer`, `KBinsDiscretizer`, `Binarizer`, `Nystroem`, `RbfSampler`, random projections |
-| Imputation | `SimpleImputer`, `KnnImputer`, `IterativeImputer`, `MissingIndicator` |
-| Selection | `VarianceThreshold`, `SelectKBest`, `GenericUnivariateSelect`, `MutualInformationSelector`, `Rfe`, `Rfecv`, `SequentialFeatureSelector` (the last three take a nested `estimator`) |
-| Decomposition | `Pca`, `IncrementalPca`, `KernelPca`, `TruncatedSvd`, `FastIca`, `Nmf`, `SparsePca`, `FactorAnalysis`, `LatentDirichletAllocation` |
+| Scale | `StandardScaler`, `MinMaxScaler`, `MaxAbsScaler`, `RobustScaler`, `Normalizer`, `PowerTransformer`, `QuantileTransformer` |
+| Construct (non-linear terms, bins) | `PolynomialFeatures`, `SplineTransformer`, `RcsTransformer`, `KBinsDiscretizer`, `Binarizer`, `Nystroem`, `RbfSampler`, random projections |
+| Reduce dimensions | `Pca`, `IncrementalPca`, `KernelPca`, `TruncatedSvd`, `FastIca`, `Nmf`, `SparsePca`, `FactorAnalysis`, `LatentDirichletAllocation` |
+| Drop weak columns | `VarianceThreshold`, `SelectKBest`, `GenericUnivariateSelect`, `MutualInformationSelector`, `Rfe`, `Rfecv`, `SequentialFeatureSelector` (the last three take a nested `estimator`) |
 
-`ml_inverse_transform` maps back where the kind supports it; `ml_explained_variance_ratio(model)` reads PCA-like variance.
+`ml_inverse_transform` maps back where the kind supports it; `ml_explained_variance_ratio(model)` tells how many components to keep.
 
 ```sql
 CREATE TABLE pipe AS
@@ -41,16 +34,18 @@ FROM train, (SELECT ml_fit_agg('StandardScaler', [price, promo, dow]) AS s FROM 
 SELECT ml_explained_variance_ratio(pca) AS evr, ml_transform(pca, ml_transform(s, [1.0, 0.0, 3.0])) AS z FROM pipe;
 ```
 
-**Missing values.** A NULL anywhere in the feature list skips the row at fit time and predicts NULL. To let an imputer see a gap, pass it as `NaN`:
+## Fill missing values
+
+A NULL anywhere in the feature list skips the row at fit time and predicts NULL. To let an imputer (`SimpleImputer`, `KnnImputer`, `IterativeImputer`, `MissingIndicator`) see a gap, pass it as `NaN`:
 
 ```sql
 WITH m AS (SELECT ml_fit_agg('SimpleImputer', [coalesce(tenure, 'NaN'::DOUBLE), calls], '{"strategy": "Median"}') AS imp FROM customers)
 SELECT ml_transform(imp, ['NaN'::DOUBLE, 2.0]) FROM m;
 ```
 
-`ml_multiple_impute_agg(id, [x…] [, options] ORDER BY id)` is the exception: a NULL element is the missing value, and it returns `n_impute` completed copies (Hmisc `aregImpute`; options `n_impute`, `nk`, `match`, `kinds`, `seed`).
+For multiple imputation, `ml_multiple_impute_agg(id, [x…] [, options] ORDER BY id)` takes NULL elements as missing and returns `n_impute` completed copies (Hmisc `aregImpute`; options `n_impute`, `nk`, `match`, `kinds`, `seed`).
 
-## Categories and text
+## Encode categories and text
 
 - `OneHotEncoder` / `OrdinalEncoder` fit on `VARCHAR` columns directly: `ml_fit_agg('OneHotEncoder', [city, channel] [, params])`, then `ml_transform(enc, [city, channel])`. Params: `handle_unknown` (`"error"` / `"ignore"`), `drop` (`"first"`, `"if_binary"`). NULL categories encode as NULL; `coalesce(col, 'missing')` keeps them.
 - `TargetEncoder` needs `y`; use `ml_fit_transform_agg` for its cross-fitted training encoding.
@@ -65,30 +60,21 @@ SELECT ml_predict_label(model, list_concat(ml_transform(e, ['monthly', 'web']), 
 ```
 
 ```sql
-WITH v AS (SELECT ml_fit_agg('TfidfVectorizer', body, '{"min_df": 2}') AS vec FROM mails),
-     m AS (SELECT vec, ml_fit_agg('LinearSvc', label, ml_transform(vec, body)) AS model FROM mails, v GROUP BY vec)
-SELECT ml_predict_label(model, ml_transform(vec, 'free money prize')) FROM m;
+WITH v AS (SELECT ml_fit_agg('TfidfVectorizer', body, '{"min_df": 2}') AS vec FROM mails WHERE id % 5 <> 0),
+     m AS (SELECT vec, ml_fit_agg('LinearSvc', label, ml_transform(vec, body)) AS model FROM mails, v WHERE id % 5 <> 0 GROUP BY vec)
+SELECT ml_accuracy(label, ml_predict_label(model, ml_transform(vec, body))) AS held_out_accuracy
+FROM mails, m WHERE id % 5 = 0;
 ```
 
-## Per-row unsupervised results
+## Segment rows, find anomalies, embed rows
 
-These aggregates return one entry per input row, **in input order**: put the same `ORDER BY` inside every aggregate of the query and `unnest` side by side.
+Start with the table macros: they fit per group, align results to rows and keep every source column (`id_col` unique per group).
 
-| Function | Per row |
+| Macro | Adds |
 |---|---|
-| `ml_cluster_agg(kind, [x…] [, params [, weight]])` | `BIGINT` cluster label (`-1` = noise for `Dbscan`, `Hdbscan`, `Optics`) |
-| `ml_outlier_score_agg(kind, [x…] [, params [, weight]])` | `DOUBLE`, **lower = more anomalous** (`IsolationForest`, `LocalOutlierFactor`, `OneClassSvm`, `EllipticEnvelope`) |
-| `ml_fit_transform_agg(kind, [y,] [x…] [, params [, weight]])` | `DOUBLE[]` training embedding (`TSne`, `Isomap`, `LocallyLinearEmbedding`, `ClassicalMds`, …) or encoding |
-
-Clustering kinds: `KMeans`, `MiniBatchKMeans`, `BisectingKMeans`, `Dbscan`, `Hdbscan`, `Optics`, `MeanShift` (bandwidth from `ml_estimate_bandwidth_agg`), `Birch`, `AffinityPropagation`, `AgglomerativeClustering`, `SpectralClustering`, `GaussianMixture`, `BayesianGaussianMixture`. Precomputed matrices: `Dbscan`, `Hdbscan`, `Optics` and `AgglomerativeClustering` (not Ward) take distances with `"metric": "Precomputed"`; `AffinityPropagation` (e.g. `-distance`) and `SpectralClustering` (non-negative, e.g. `exp(-distance)`) take similarities with `"affinity": "Precomputed"`. Pass, per point, the list of its values to every point in the same `ORDER BY` order (`list(d ORDER BY other_id) … GROUP BY id`).
-
-```sql
-SELECT region, unnest(list(id ORDER BY id)) AS id,
-       unnest(ml_cluster_agg('KMeans', [x, y], '{"n_clusters": 3, "seed": 0}' ORDER BY id)) AS cluster
-FROM points GROUP BY region ORDER BY region, id LIMIT 5;
-```
-
-The table macros do the alignment for you and keep every source column (`id_col` unique per group):
+| `ml_cluster_by(source, group_col, id_col, x_cols, kind [, params := …])` | `cluster` |
+| `ml_outlier_score_by(…same…)` | `outlier_score`, **lower = more anomalous** |
+| `ml_fit_transform_by(…same…)` | `features DOUBLE[]` |
 
 ```sql
 SELECT region, cluster, count(*) FROM ml_cluster_by('points', region, id, [x, y], 'KMeans', params := '{"n_clusters": 3}')
@@ -96,17 +82,41 @@ GROUP BY ALL ORDER BY ALL;
 SELECT id, outlier_score FROM ml_outlier_score_by('points', region, id, [x, y], 'IsolationForest') ORDER BY outlier_score LIMIT 3;
 ```
 
-`ml_fit_transform_by(source, group_col, id_col, x_cols, kind [, params := …])` adds `features DOUBLE[]` the same way.
+Kinds:
 
-## Covariance, distances, dependence
+- **Segments:** `KMeans`, `MiniBatchKMeans`, `BisectingKMeans` (known count); `Dbscan`, `Hdbscan`, `Optics` (density, label `-1` = noise); `MeanShift` (bandwidth from `ml_estimate_bandwidth_agg`), `Birch`, `AffinityPropagation`, `AgglomerativeClustering`, `SpectralClustering`, `GaussianMixture`, `BayesianGaussianMixture`. Pick the count by fitting several and comparing `ml_silhouette` (higher is better, at most 1):
+- **Anomalies:** `IsolationForest`, `LocalOutlierFactor`, `OneClassSvm`, `EllipticEnvelope`; for Gaussian-ish data, the Mahalanobis distance below. When groups (machines, sensors, stores) have different normal levels, score per group (`group_col`): a global score flags whole groups instead of odd rows.
+- **Embeddings:** `TSne`, `Isomap`, `LocallyLinearEmbedding`, `ClassicalMds`, …
+
+```sql
+WITH k AS (SELECT unnest([2, 3, 4, 5]) AS k),
+     c AS (SELECT k, unnest(list([x, y] ORDER BY id)) AS xy,
+                  unnest(ml_cluster_agg('KMeans', [x, y], json_object('n_clusters', k, 'seed', 0) ORDER BY id)) AS cluster
+           FROM points, k GROUP BY k)
+SELECT k, round(ml_silhouette(xy, cluster), 3) AS silhouette FROM c GROUP BY k ORDER BY k;
+```
+
+Then describe each segment by its feature averages per cluster.
+
+The macros wrap aggregates that return one entry per input row, **in input order**: `ml_cluster_agg`, `ml_outlier_score_agg`, `ml_fit_transform_agg(kind, [y,] [x…] [, params [, weight]])`. Using them directly, put the same `ORDER BY` inside every aggregate of the query and `unnest` side by side:
+
+```sql
+SELECT region, unnest(list(id ORDER BY id)) AS id,
+       unnest(ml_cluster_agg('KMeans', [x, y], '{"n_clusters": 3, "seed": 0}' ORDER BY id)) AS cluster
+FROM points GROUP BY region ORDER BY region, id LIMIT 5;
+```
+
+Clustering on your own distances: `Dbscan`, `Hdbscan`, `Optics` and `AgglomerativeClustering` (not Ward) take distances with `"metric": "Precomputed"`; `AffinityPropagation` (e.g. `-distance`) and `SpectralClustering` (non-negative, e.g. `exp(-distance)`) take similarities with `"affinity": "Precomputed"`. Pass, per point, the list of its values to every point in the same `ORDER BY` order (`list(d ORDER BY other_id) … GROUP BY id`).
+
+## Distances, densities, dependence
 
 | Function | Gives |
 |---|---|
-| `ml_covariance_agg([x…] [, options])` | `STRUCT(covariance, shrinkage, location)`; `method`: `ledoit_wolf` (default), `oas`, `empirical`, `shrunk`, `mcd` (robust) |
 | `ml_fit_agg('MinCovDet' \| 'LedoitWolf' \| …, [x…])` + `ml_mahalanobis(model, [x…])` | squared Mahalanobis distance; ≈ χ²(p) for Gaussian rows, so `> 13.8` flags at 0.999 for p = 2 |
+| `ml_covariance_agg([x…] [, options])` | `STRUCT(covariance, shrinkage, location)`; `method`: `ledoit_wolf` (default), `oas`, `empirical`, `shrunk`, `mcd` (robust) |
 | `ml_covariance(model)` | `STRUCT(location, covariance, precision)` of a covariance kind |
-| `ml_mutual_info_agg(y, [x…] [, options])` | MI (nats) per feature, as scikit-learn's `mutual_info_*`; `y` may be `VARCHAR` |
-| `ml_spectral_embedding_agg(src, dst [, weight [, options]])` | over graph edges: `STRUCT(node, embedding)[]` |
+| `ml_mutual_info_agg(y, [x…] [, options])` | which columns carry information on `y`: MI (nats) per feature, as scikit-learn's `mutual_info_*`; `y` may be `VARCHAR` |
+| `ml_spectral_embedding_agg(src, dst [, weight [, options]])` | node embeddings over graph edges: `STRUCT(node, embedding)[]` |
 | `KernelDensity`, `FactorAnalysis` + `ml_score_samples` | per-row log-likelihood |
 
 ```sql

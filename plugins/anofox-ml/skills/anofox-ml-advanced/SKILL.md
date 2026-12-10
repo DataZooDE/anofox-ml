@@ -40,7 +40,6 @@ SELECT ml_r2(units, ml_predict(model, [price, promo, dow])) AS test_r2 FROM test
 ```
 
 ```sql
--- threshold tuned for F1; read it back from the fitted state, check it on held-out rows
 WITH m AS (SELECT ml_fit_agg('TunedThresholdClassifierCV', churned, [x1, x2],
                   '{"estimator": "LogisticRegressor", "estimator_params": {}, "scoring": "F1"}') AS model FROM customers WHERE id < 700)
 SELECT (ml_model_fitted(model)::JSON->>'threshold')::DOUBLE AS threshold, ml_f1(churned, ml_predict(model, [x1, x2])) AS held_out_f1
@@ -51,18 +50,13 @@ FROM customers, m WHERE id >= 700 GROUP BY model;
 
 `ml_fit_with_offset_agg(kind, y, [x…], offset [, params [, weight]])` for `PoissonRegressor`, `GammaRegressor`, `TweedieRegressor`, `BinomialRegressor` (proportions `y`, trials as `weight`). The offset is on the link scale, e.g. `ln(exposure)`. `ml_predict(model, x, offset)` gives the expected value at that exposure; `ml_predict(model, x)` the value at offset 0 (the rate).
 
-```sql
-WITH p AS (SELECT *, 1 + id % 4 AS years, (hash(id, 'k') % 3)::DOUBLE AS claims FROM customers),
-     m AS (SELECT ml_fit_with_offset_agg('PoissonRegressor', claims, [tenure, calls], ln(years), '{"alpha": 0}') AS model FROM p)
-SELECT ml_predict(model, [24.0, 2.0], ln(3)) AS expected_in_3_years, ml_predict(model, [24.0, 2.0]) AS per_year FROM m;
-```
-
 Check overdispersion before trusting Poisson: the Pearson dispersion `Σ (y − μ)² / μ / (n − p)` should be near 1. Well above 1, the point predictions stay usable but uncertainty is understated: switch to `TweedieRegressor` with `"power"` between 1 and 2 and `"link_power": 0` (log link), or to a negative binomial model in the anofox_statistics extension.
 
 ```sql
-WITH m AS (SELECT ml_fit_with_offset_agg('PoissonRegressor', claims, [age], ln(policy_years), '{"alpha": 0}') AS model FROM policies)
-SELECT sum((claims - mu) ** 2 / mu) / (count(*) - 2) AS dispersion
-FROM (SELECT claims, ml_predict(model, [age], ln(policy_years)) AS mu FROM policies, m);
+CREATE TABLE pm AS SELECT ml_fit_with_offset_agg('PoissonRegressor', claims, [age], ln(policy_years), '{"alpha": 0}') AS model FROM policies;
+SELECT ml_predict(model, [30.0], ln(3)) AS expected_in_3_years, ml_predict(model, [30.0]) AS per_year FROM pm;
+SELECT sum((claims - mu) ** 2 / mu) / (count(*) - 2) AS dispersion   -- p = 2: intercept + age
+FROM (SELECT claims, ml_predict(model, [age], ln(policy_years)) AS mu FROM policies, pm);
 ```
 
 ## Several targets at once
@@ -86,7 +80,6 @@ WITH m AS (SELECT ml_fit_with_group_agg('LgbmRanker', relevance, [x1, x2], query
 SELECT query_id, relevance, row_number() OVER (PARTITION BY query_id ORDER BY ml_predict(model, [x1, x2]) DESC) AS pos,
        row_number() OVER (PARTITION BY query_id ORDER BY relevance DESC) AS ideal_pos
 FROM search_log, m WHERE query_id >= 80;
-SELECT query_id, relevance FROM ranked WHERE pos <= 3 ORDER BY query_id, pos LIMIT 6;   -- top 3 per query
 SELECT avg(dcg / idcg) AS ndcg_at_3 FROM (
   SELECT query_id, sum(CASE WHEN pos <= 3 THEN (2 ** relevance - 1) / log2(pos + 1) END) AS dcg,
          sum(CASE WHEN ideal_pos <= 3 THEN (2 ** relevance - 1) / log2(ideal_pos + 1) END) AS idcg
@@ -116,7 +109,6 @@ Cut production rows into chunks (weeks, batches) and compare each with a referen
 - **Which features drifted?** Fit a classifier on reference vs. the drifted chunk and read `ml_feature_importances`.
 
 ```sql
--- reference: the validated period; production: live rows with a week column
 CREATE TABLE monitored AS
 SELECT id, 'reference' AS chunk, price, promo, dow FROM reference
 UNION ALL SELECT id, week, price, promo, dow FROM production;

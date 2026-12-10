@@ -112,7 +112,6 @@ FROM (SELECT store, ml_tune_agg('HistGradientBoostingRegressor', units, [price, 
 | `Rfecv`, `SequentialFeatureSelector` kinds | selection by CV score, through `ml_fit_agg` + `ml_transform` |
 
 ```sql
--- a kNN model has no built-in importances; permutation works for it like for any kind
 WITH m AS (SELECT ml_fit_agg('KnnRegressor', units, [price, promo, dow, noise], '{"n_neighbors": 10}') AS model FROM train)
 SELECT unnest(ml_permutation_importance_agg(model, units, [price, promo, dow, noise], '{"n_repeats": 3}'), recursive := true)
 FROM test, m GROUP BY model;

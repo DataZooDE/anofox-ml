@@ -60,7 +60,6 @@ SELECT ml_predict_label(model, list_concat(ml_transform(e, ['monthly', 'web']), 
 ```
 
 ```sql
--- fit vectorizer and classifier on training rows only; score held-out rows
 WITH v AS (SELECT ml_fit_agg('TfidfVectorizer', body, '{"min_df": 2}') AS vec FROM mails WHERE id % 5 <> 0),
      m AS (SELECT vec, ml_fit_agg('LinearSvc', label, ml_transform(vec, body)) AS model FROM mails, v WHERE id % 5 <> 0 GROUP BY vec)
 SELECT ml_accuracy(label, ml_predict_label(model, ml_transform(vec, body))) AS held_out_accuracy

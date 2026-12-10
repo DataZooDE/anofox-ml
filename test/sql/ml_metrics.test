@@ -134,3 +134,34 @@ statement error
 SELECT ml_matthews_corrcoef(yt, yp) FROM cls;
 ----
 binary labels
+
+# ranking: one query per group; values from sklearn ndcg_score / dcg_score
+query I
+SELECT list_bool_and([abs(v[1] - v[2]) < 1e-9 for v in [
+    [ml_ndcg(rel, s), 0.9437404139594548],
+    [ml_ndcg(rel, s, '{"k": 3}'), 0.8929318993676398],
+    [ml_ndcg(rel, s, '{"ignore_ties": true}'), 0.9468088763872445],
+    [ml_dcg(rel, s), 6.739245751120949],
+    [ml_dcg(rel, s, '{"k": 3}'), 5.261859507142915],
+    [ml_ndcg(rel, rel, '{"gain": "exponential"}'), 1.0]]])
+FROM (VALUES (3.0, 0.9), (2.0, 0.8), (3.0, 0.1), (0.0, 0.4), (1.0, 0.4), (2.0, 0.7)) t(rel, s);
+----
+true
+
+# per query with GROUP BY, then averaged; a query without relevant rows scores 0
+query II
+SELECT q, ml_ndcg(rel, s) FROM (VALUES (1, 1.0, 0.2), (1, 0.0, 0.9), (2, 0.0, 0.5), (2, 0.0, 0.1)) t(q, rel, s)
+GROUP BY q ORDER BY q;
+----
+1	0.6309297535714575
+2	0.0
+
+statement error
+SELECT ml_ndcg(rel, s) FROM (VALUES (-1.0, 0.5)) t(rel, s);
+----
+non-negative
+
+statement error
+SELECT ml_ndcg(rel, s, '{"k": 0}') FROM (VALUES (1.0, 0.5)) t(rel, s);
+----
+at least 1

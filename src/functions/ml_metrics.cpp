@@ -435,6 +435,9 @@ void RegisterMlMetrics(ExtensionLoader &loader) {
         {{"ml_log_loss", "log_loss"}, Shape::PAIR, true, true, true, true, false},
         {{"ml_brier_score", "brier_score"}, Shape::PAIR, true, false, true, true, false},
         {{"ml_average_precision", "average_precision"}, Shape::PAIR, true, false, false, false, false},
+        // ranking, one query per group: (relevance, score [, options])
+        {{"ml_ndcg", "ndcg"}, Shape::PAIR, true, false, true, false, false},
+        {{"ml_dcg", "dcg"}, Shape::PAIR, true, false, true, false, false},
         // clustering
         {{"ml_adjusted_rand", "adjusted_rand"}, Shape::PAIR, true, false, false, false, true},
         {{"ml_normalized_mutual_info", "normalized_mutual_info"}, Shape::PAIR, true, false, false, false, true},

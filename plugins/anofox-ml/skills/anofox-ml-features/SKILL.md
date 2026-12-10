@@ -6,7 +6,7 @@ description: >
   text, fill missing values, cluster / segment rows, find anomalies or
   outliers, reduce dimensions or embed rows, or measure which columns carry
   information in SQL.
-version: 0.5.0
+version: 0.5.1
 user-invocable: false
 ---
 

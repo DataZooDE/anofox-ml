@@ -6,13 +6,13 @@ description: >
   segment, score new rows, predict labels or probabilities, choose an
   estimator kind and its params, explain a fitted model, update a stored
   model with new data, or forecast rows with a NULL target in SQL.
-version: 0.5.0
+version: 0.5.1
 user-invocable: false
 ---
 
 # anofox_ml — train, predict, inspect
 
-**Extension:** `anofox_ml` v0.5.0 (anofox-ml 0.8) | **DuckDB:** v1.5.6 / v2.0.1 | `INSTALL anofox_ml FROM community; LOAD anofox_ml;`
+**Extension:** `anofox_ml` v0.5.1 (anofox-ml 0.8) | **DuckDB:** v1.5.6 / v2.0.1 | `INSTALL anofox_ml FROM community; LOAD anofox_ml;`
 
 The model is a value. `ml_fit_agg` is an aggregate that fits one model per group and returns a `BLOB`; any later query predicts by passing that BLOB and a feature list to a scalar function. Features are always one `DOUBLE[]` list, `[x1, x2, …]`, in the same order at fit and predict time.
 

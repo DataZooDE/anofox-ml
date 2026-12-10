@@ -292,7 +292,7 @@ dependencies = [
 
 [[package]]
 name = "anofox_ml_ffi"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "anofox-ml-cluster",
  "anofox-ml-conformal",

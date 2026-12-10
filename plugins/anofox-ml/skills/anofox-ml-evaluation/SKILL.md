@@ -6,7 +6,7 @@ description: >
   series, grouped, purged, spatial), compare models or settings, tune
   hyperparameters, find which features matter, or add prediction intervals
   with guaranteed coverage in SQL.
-version: 0.5.0
+version: 0.5.1
 user-invocable: false
 ---
 

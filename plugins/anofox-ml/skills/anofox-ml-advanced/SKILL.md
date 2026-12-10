@@ -7,7 +7,7 @@ description: >
   pipelines, use CatBoost categories or text, get per-prediction
   uncertainty, or watch a deployed model for drift and unlabelled error in
   SQL.
-version: 0.5.0
+version: 0.5.1
 user-invocable: false
 ---
 

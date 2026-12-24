@@ -5,7 +5,7 @@
 
 #include "duckdb.hpp"
 #include "duckdb/main/extension/extension_loader.hpp"
-#include "telemetry.hpp"
+#include "telemetry_duckdb.hpp"
 
 namespace duckdb {
 
@@ -73,6 +73,8 @@ void LoadInternal(ExtensionLoader &loader) {
                               LogicalType(LogicalTypeId::UBIGINT), Value::UBIGINT(0));
     RegisterTelemetryOptions(loader);
 #ifdef ANOFOX_TELEMETRY_ENABLED
+    // Before any event: none is sent while enable_external_access is false.
+    FollowExternalAccess(loader.GetDatabaseInstance());
     auto &telemetry = PostHogTelemetry::Instance();
     telemetry.SetAPIKey(TELEMETRY_KEY);
     telemetry.CaptureExtensionLoad("anofox_ml", ExtensionVersion());

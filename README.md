@@ -902,6 +902,11 @@ export DATAZOO_DISABLE_TELEMETRY=1
 SET anofox_telemetry_enabled = false;
 ```
 
+With `enable_external_access = false` the extension sends no telemetry either, whether the setting was made when the
+database was opened or later.
+
+Nothing is sent when a CI environment is detected, unless `DATAZOO_TELEMETRY_IN_CI=1` is set.
+
 For more information, see the [posthog-telemetry](https://github.com/DataZooDE/posthog-telemetry) repository.
 
 ---
